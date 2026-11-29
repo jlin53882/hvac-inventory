@@ -49,6 +49,7 @@
 | `test_security_regression.py` | `frontend` | `CI / Frontend + Security` | XSS / formula / security contracts |
 | `test_server_lifecycle.py` | `core` | `full-only` | guarded launcher / lifecycle |
 | `test_signed_reports.py` | `storage` | `full-only` | signed report file lifecycle |
+| `test_stock_snapshot.py` | `reports` | `CI / Reports` | daily stock snapshot capture / schedule / export source |
 | `test_structure.py` | `frontend` | `CI / Frontend + Security` | source structure regression |
 | `test_frontend_module_boundaries.py` | `frontend` | `CI / Frontend + Security` | ES module 依賴方向：各層不 import 上層、只有 pages import shell 組裝層、整個 import 圖沒有循環 |
 | `test_frontend_state_ownership.py` | `frontend` | `CI / Frontend + Security` | `appState`（只剩 currentTab / currentSite）與 read-model（getter 讀、`ALLOWED_SETTERS` 管誰能寫）的所有權守衛（state ratchet） |

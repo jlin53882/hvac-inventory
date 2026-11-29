@@ -146,6 +146,26 @@ The initialization contract is:
 
 The failure boundary is part of the contract, not merely an implementation detail. A test that observes only the final happy-path schema cannot establish rollback or retry safety.
 
+#### Existing-data visibility
+
+A change to a table, column, filter, or data source is judged against the long-lived production database, not only against newly created data:
+
+- before implementation, state what pre-existing rows and past periods will show in UI, API, and exports after the change, and surface every case where previously visible content would become empty, filtered out, or "no data";
+- define the fallback for data that only exists from the upgrade onwards; by default keep previously visible content available and label its meaning (for example, an export title that says current stock is shown because no snapshot exists);
+- never reconstruct or invent historical values when the stored history is known to be incomplete; and
+- rehearse on a copy of the existing database: back it up under a dated name, run initialization twice, compare preserved row counts and quantities, and exercise past-period exports.
+
+### 3.8 Daily stock snapshot contract
+
+`app/services/stock_snapshot.py` owns capture, replacement, and reads of the `stock_snapshots*` tables.
+
+- one snapshot per Taipei business date; only a same-day `catchup` may be replaced by the `daily` run, inside one write transaction; a `daily` snapshot is never modified;
+- a missed run is recorded under the actual capture date, never under the missed date;
+- snapshot tables copy names, locations, thresholds, kit components, and suggested locations, and hold no foreign keys to live inventory tables;
+- prepared quantity is stored per item, not per location;
+- capture only reads live inventory and must not change it; failures are logged and must not block startup or other features; and
+- inventory and kit exports use the end-date snapshot for past periods and fall back to current stock, stated in the title row, when none exists.
+
 ## 4. Page Membership, Visibility, Capability, and Scope
 
 These are separate concepts and must remain separate in code, tests, and documentation.
@@ -412,6 +432,7 @@ The map names executable owners, not historical run results:
 | Google sync queue/status/retry boundary | `tests/test_gcal_sync.py`, `tests/test_gcal_keys.py`, `tests/test_appointments.py` |
 | File/photo scope and rollback | `tests/test_media_storage.py`, `tests/test_work_progress.py`, `tests/test_file_asset_scripts.py` |
 | Export, prepared/soft-delete/multi-location/decimal contracts | `tests/test_export.py`, `tests/test_security_regression.py` |
+| Daily stock snapshot capture, scheduling, atomicity, and export source selection | `tests/test_stock_snapshot.py` |
 
 When a test is renamed, split, or removed, update this map only if the protected contract or its executable owner changes. Do not add a test result, count, duration, or run identifier to this document.
 
@@ -431,6 +452,7 @@ When a test is renamed, split, or removed, update this map only if the protected
 - Inject a failure after an earlier schema/seed step and assert complete rollback.
 - Retry initialization after failure and assert the expected schema, seed set, preserved rows, and explicit overrides.
 - Run the migration-specific regression batch before the broader affected test groups.
+- Apply the existing-data visibility checks in §3.7 and report what old data will show before implementing.
 
 ### Page or permission change
 

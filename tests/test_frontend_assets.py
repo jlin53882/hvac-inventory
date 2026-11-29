@@ -3622,6 +3622,26 @@ def test_stockout_return_tracks_source_and_return_locations():
     assert 'return_location' in render
     assert 'esc(Number(st.id))' in modal
 
+def test_stockout_desktop_quantity_shows_single_sign():
+    """桌面版已領出數量：正負號由模板加，數值須取絕對值，避免「--1」。"""
+    render = read("static/js/features/stockout/page.js")
+    assert "Qty.disp(Math.abs(o.delta), o.unit)" in render
+    assert "Qty.disp(o.delta, o.unit)" not in render
+
+def test_kit_modal_low_stock_field_matches_single_item_contract():
+    """整組新增/編輯的低庫存警示值：欄位樣式與驗證比照單一庫存，預設 0、編輯帶出原值。"""
+    html = read("static/index.html")
+    modal = read("static/js/features/kits/kit-modal.js")
+    page = read("static/js/features/kits/page.js")
+    assert '<input type="text" inputmode="decimal" id="k-lowstock" placeholder="0 = 不警示">' in html
+    assert "getElementById('k-lowstock').value = '0';" in modal
+    assert "getElementById('k-lowstock').value = String(kit.low_stock || 0);" in page
+    assert "Qty.parse(raw === '' ? '0' : raw)" in modal
+    assert "toast('警示值不能為負數', 'error')" in modal
+    assert modal.count("const lowStock = readKitLowStock();") == 2
+    assert modal.count("low_stock: lowStock") == 2
+
+
 # ========== Sidebar 折疊 ==========
 def test_sidebar_collapsed_css_exists():
     """sidebar 折疊 CSS 規則存在（桌面隱藏/展開）"""

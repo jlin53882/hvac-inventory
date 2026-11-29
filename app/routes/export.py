@@ -18,7 +18,7 @@ from openpyxl.worksheet.worksheet import Worksheet
 from openpyxl.utils import get_column_letter
 
 from app.database import db_session
-from app.services import movement_time
+from app.services import movement_time, stock_snapshot
 from app.services.auth import require_perm
 from app.services.excel_layout import auto_fit_columns
 from app.services.safety import excel_safe, xlsx_download
@@ -143,6 +143,24 @@ def _site_label(site: str) -> str:
 def _period_text(label: str, display_period: str) -> str:
     """組合報表期間與異動統計期間的標題文字。"""
     return f"報表期間：{label}　異動統計：{display_period}"
+
+
+def _stock_source(conn, end: dt.datetime) -> tuple[str | None, str]:
+    """依匯出期末日決定庫存數量來源。
+
+    Returns:
+        (快照日期, 標題用的資料時間文字)。快照日期為 None 代表使用即時資料：
+        期末日是今天或未來，或過去日期沒有快照（標題會註明是目前庫存）。
+    """
+    now = movement_time.now_sql()
+    day = (end - dt.timedelta(seconds=1)).date().isoformat()  # end 為不含的上界
+    if day >= now[:10]:
+        return None, f"庫存數量：即時（{now[:16]}）"
+    snapshot = stock_snapshot.find_snapshot(conn, day)
+    if snapshot is None:
+        return None, f"庫存數量：{day} 無快照，以下為目前庫存（匯出時間 {now[:16]}）"
+    suffix = "補記快照" if snapshot["kind"] == stock_snapshot.KIND_CATCHUP else "快照"
+    return day, f"庫存數量：{snapshot['captured_at'][:16]} {suffix}"
 
 
 def _style_title(ws, title: str, period: str, header_count: int = 4):
@@ -333,10 +351,6 @@ def _build_position_sheet(ws, positions, qty_types, cabinet_notes):
 
 # ========== 整組庫存專用匯出 Builders ==========
 
-KIT_POSITION_STOCK = "庫存位置"
-KIT_POSITION_SUGGESTED = "建議存放位置"
-
-
 def _kit_location_text(cabinet: str, position: str) -> str:
     """建議存放位置沿用單一庫存的「櫃子 | 位置」格式。"""
     cabinet = (cabinet or "").strip()
@@ -421,28 +435,48 @@ def _build_kit_inventory_sheet(ws, kit_items, kit_positions, suggested_by_kit, c
         _write_empty(ws, 6)
 
 
+def _join_unique(texts, separator: str) -> str:
+    """略過空字串並依原順序去重後串接。"""
+    return separator.join(dict.fromkeys(text for text in texts if text))
+
+
+def _kit_position_row(stock, suggested, cabinet_notes) -> tuple[str, str, str]:
+    """單一庫存列要輸出的 (位置, 位置備註, 櫃子說明)。
+
+    庫存列已有位置時原樣輸出；位置空白才帶入編輯整組填的建議存放位置，
+    備註僅在庫存列本身空白時帶入。多個建議位置合併在同一格。
+    """
+    location = (stock["location"] or "") if stock else ""
+    note = (stock["note"] or "") if stock else ""
+    if location.strip():
+        return location, note, _cabinet_note(location, cabinet_notes)
+    return (
+        _join_unique((_kit_location_text(loc["cabinet"], loc["position"]) for loc in suggested), "、"),
+        note or _join_unique((loc["note"] or "" for loc in suggested), "；"),
+        _join_unique((cabinet_notes.get((loc["cabinet"] or "").strip(), "") for loc in suggested), "、"),
+    )
+
+
 def _build_kit_position_sheet(ws, kit_items, kit_positions, suggested_by_kit, qty_types, cabinet_notes):
-    """整組位置明細：先列 item_stocks 實際庫存位置（含數量），再列編輯整組時填的建議存放位置（不計數量）。"""
-    headers = ["整組編號(系統編號)", "庫存區", "廠牌", "整組名稱", "型號", "單位", "位置", "位置數量", "位置備註", "位置類型", "櫃子說明"]
+    """整組位置明細：每個 item_stocks 庫存列一列（數量唯一來源），空白位置以建議存放位置補上。"""
+    headers = ["整組編號(系統編號)", "庫存區", "廠牌", "整組名稱", "型號", "單位", "位置", "位置數量", "位置備註", "櫃子說明"]
     _write_headers(ws, headers)
     _style_header(ws, 5)
-    items_by_id = {item["id"]: item for item in kit_items}
+    stocks_by_item: dict = {}
+    for stock in kit_positions:
+        stocks_by_item.setdefault(stock["id"], []).append(stock)
 
-    for item in kit_positions:
-        kit = items_by_id.get(item["id"])
-        site = _site_label(kit["site"]) if kit else ""
-        ws.append([item["id"], site, _safe(item["brand"] or "未設定廠牌"), _safe(item["name"]), _safe(item["code"]), _safe(item["unit"]),
-                   _safe(item["location"] or ""), item["qty"] or 0, _safe(item["note"] or ""), KIT_POSITION_STOCK,
-                   _safe(_cabinet_note(item["location"], cabinet_notes))])
-    for kit in kit_items:
-        for loc in suggested_by_kit.get(kit["kit_id"], []):
+    for kit in sorted(kit_items, key=lambda item: item["id"]):
+        suggested = suggested_by_kit.get(kit["kit_id"], [])
+        # 沒有任何庫存列的整組仍列一列（數量 0），避免從明細消失
+        for stock in stocks_by_item.get(kit["id"], [None]):
+            location, note, cabinet_note = _kit_position_row(stock, suggested, cabinet_notes)
             ws.append([kit["id"], _site_label(kit["site"]), _safe(kit["brand"] or "未設定廠牌"), _safe(kit["name"]), _safe(kit["code"]),
-                       _safe(kit["unit"]), _safe(_kit_location_text(loc["cabinet"], loc["position"])), None, _safe(loc["note"] or ""),
-                       KIT_POSITION_SUGGESTED, _safe(cabinet_notes.get((loc["cabinet"] or "").strip(), ""))])
+                       _safe(kit["unit"]), _safe(location), (stock["qty"] or 0) if stock else 0, _safe(note), _safe(cabinet_note)])
 
     if ws.max_row > 5:
         _add_table(ws, "tblKitPosition", 5)
-        _style_data(ws, 5, qty_columns=(8,), note_columns=(9, 11))
+        _style_data(ws, 5, qty_columns=(8,), note_columns=(7, 9, 10))
         for row in range(6, ws.max_row + 1):
             ws.cell(row, 8).number_format = _qty_format(qty_types.get(str(ws.cell(row, 6).value).lstrip("'"), "decimal"))
     else:
@@ -739,18 +773,9 @@ def _build_alert_sheet(ws, items, positions, inventory_available: bool):
 
 
 def _filter_inventory_movements(movements):
-    """單一庫存匯出的異動過濾：排除整組自身異動、領出準備流程、盤點與非庫存品項（這些只在整組 / 已領出匯出出現）。
-    「退回已領出」是例外，同時出現在單一庫存與已領出匯出。"""
-    # 過濾規則：
-    # 1. 整組異動（組裝完成、組裝套件、拆解、拆解套件）— 只在整組匯出中顯示
-    # 2. 待領出流程前段（領出準備、領出結帳、退回準備）— 只在已領出匯出中顯示
-    # 3. 盤點異動（盤點調整等）
-    # 4. Nonstock 異動（is_deleted=1）— 只在已領出匯出中顯示
-    # P0 決策：退回已領出 同時顯示在單一庫存及已領出匯出（例外）
+    """單一庫存匯出的異動過濾：排除整組品項、領出準備流程、盤點與非庫存品項（這些只在整組 / 已領出匯出出現）。
+    組裝套件 / 拆解套件掛在子材料（is_kit=0）上，予以保留；單一品項的「退回已領出」同時出現在單一庫存與已領出匯出。"""
     filtered_movements = []
-    # 整組自身 movement（is_kit=1）排除：組裝完成、拆解 等
-    # 但保留子材料 movement（is_kit=0）：組裝套件、拆解套件 等
-    kit_movement_prefixes = ("組裝完成", "拆解")
 
     for row in movements:
         reason = row["reason"] if "reason" in row.keys() else ""
@@ -758,13 +783,12 @@ def _filter_inventory_movements(movements):
         is_kit = row["is_kit"] if "is_kit" in row.keys() else 0
 
         # 判定是否排除
-        is_kit_movement = is_kit and any(reason.startswith(p) for p in kit_movement_prefixes)
         is_checkpoint = reason.startswith("盤點")
         is_nonstock = is_deleted == 1
         is_leadout_prep = reason in ("領出準備", "領出結帳", "退回準備")
 
-        # 排除：整組 movement、盤點、nonstock、領出準備流程
-        if not (is_kit_movement or is_checkpoint or is_nonstock or is_leadout_prep):
+        # 排除：整組品項、盤點、nonstock、領出準備流程
+        if not (is_kit or is_checkpoint or is_nonstock or is_leadout_prep):
             filtered_movements.append(row)
     return filtered_movements
 
@@ -776,6 +800,7 @@ class _InventoryExportData(NamedTuple):
     movements: list
     qty_types: dict
     cabinet_notes: dict
+    stock_label: str
 
 
 class _KitExportData(NamedTuple):
@@ -787,13 +812,12 @@ class _KitExportData(NamedTuple):
     movements: list
     qty_types: dict
     cabinet_notes: dict
+    stock_label: str
 
 
 def _query_inventory_export(selected_sites, start, end) -> _InventoryExportData:
     """單一庫存匯出所需資料。"""
     with db_session() as conn:
-        items = conn.execute("SELECT id, site, category, brand, name, code, unit, low_stock, prepared_qty FROM items WHERE is_deleted=0 AND site IN (%s) ORDER BY brand COLLATE NOCASE, name, id" % ",".join("?" * len(selected_sites)), selected_sites).fetchall()
-        positions = conn.execute("SELECT i.id, i.site, i.brand, i.name, i.code, i.unit, s.location, s.qty, s.note FROM items i JOIN item_stocks s ON s.item_id=i.id WHERE i.is_deleted=0 AND i.site IN (%s) ORDER BY i.id, s.id" % ",".join("?" * len(selected_sites)), selected_sites).fetchall()
         movement_site = "COALESCE(NULLIF(m.return_site,''), NULLIF(m.source_site,''), NULLIF(i.site,''), '')"
         site_placeholders = ",".join("?" * len(selected_sites))
         movement_sql = (
@@ -810,14 +834,23 @@ def _query_inventory_export(selected_sites, start, end) -> _InventoryExportData:
             [*selected_sites, movement_time.datetime_to_sql(start), movement_time.datetime_to_sql(end)],
         ).fetchall()
         movements = _filter_inventory_movements(movements)
-        qty_types = {row["name"]: row["qty_type"] for row in conn.execute("SELECT name, qty_type FROM units")}
-        cabinet_notes = _load_cabinet_notes(conn)
-    return _InventoryExportData(items, positions, movements, qty_types, cabinet_notes)
+        day, stock_label = _stock_source(conn, end)
+        if day is None:
+            items = conn.execute("SELECT id, site, category, brand, name, code, unit, low_stock, prepared_qty FROM items WHERE is_deleted=0 AND is_kit=0 AND site IN (%s) ORDER BY brand COLLATE NOCASE, name, id" % ",".join("?" * len(selected_sites)), selected_sites).fetchall()
+            positions = conn.execute("SELECT i.id, i.site, i.brand, i.name, i.code, i.unit, s.location, s.qty, s.note FROM items i JOIN item_stocks s ON s.item_id=i.id WHERE i.is_deleted=0 AND i.is_kit=0 AND i.site IN (%s) ORDER BY i.id, s.id" % ",".join("?" * len(selected_sites)), selected_sites).fetchall()
+            qty_types = {row["name"]: row["qty_type"] for row in conn.execute("SELECT name, qty_type FROM units")}
+            cabinet_notes = _load_cabinet_notes(conn)
+        else:
+            items = [row for row in stock_snapshot.load_items(conn, day, False) if row["site"] in selected_sites]
+            positions = [row for row in stock_snapshot.load_positions(conn, day, False) if row["site"] in selected_sites]
+            qty_types = stock_snapshot.load_qty_types(conn, day)
+            cabinet_notes = stock_snapshot.load_cabinet_notes(conn, day)
+    return _InventoryExportData(items, positions, movements, qty_types, cabinet_notes, stock_label)
 
 
 def _build_inventory_workbook(selected_sections, period_text, data: _InventoryExportData):
     """依所選工作表建立單一庫存活頁簿（尚未套用全域樣式）。"""
-    items, positions, movements, qty_types, cabinet_notes = data
+    items, positions, movements, qty_types, cabinet_notes, _ = data
     wb = _new_workbook()
     if "overview" in selected_sections:
         overview = wb.create_sheet("01 單一庫存－總覽")
@@ -868,51 +901,59 @@ def export_excel(month: str | None = None, start_date: str | None = None, end_da
     if not selected_sites or any(s not in SITES for s in selected_sites):
         raise HTTPException(400, "sites 含有不合法的庫存區")
     data = _query_inventory_export(selected_sites, start, end)
-    wb = _build_inventory_workbook(selected_sections, _period_text(period, display_period), data)
+    wb = _build_inventory_workbook(selected_sections, f"{_period_text(period, display_period)}　{data.stock_label}", data)
     content = _finalize_workbook(wb)
     return xlsx_download(content, _report_filename("庫存報表", month, start_date, end_date))
+
+
+def _group_by_kit(rows) -> dict:
+    """依 kit_id 分組，保留原順序。"""
+    grouped: dict = {}
+    for row in rows:
+        grouped.setdefault(row["kit_id"], []).append(row)
+    return grouped
+
+
+def _query_live_kit_stock(conn) -> tuple[list, list, dict, dict]:
+    """目前的整組品項、庫存位置、建議存放位置與組成材料。"""
+    # 查詢整組品項（is_kit=1）；kits 定義提供 kit_id / 備註，庫存區與品牌型號以 items 為準
+    kit_items = conn.execute(
+        "SELECT i.id, i.site, i.brand, i.name, i.code, i.unit, i.low_stock, i.prepared_qty, "
+        "k.id AS kit_id, k.note "
+        "FROM items i LEFT JOIN kits k ON k.item_id=i.id "
+        "WHERE i.is_kit=1 AND i.is_deleted=0 "
+        "ORDER BY i.brand COLLATE NOCASE, i.name, i.id"
+    ).fetchall()
+
+    # item_stocks 是整組實際位置與數量的唯一來源
+    kit_positions = conn.execute(
+        "SELECT i.id, i.brand, i.name, i.code, i.unit, s.location, s.qty, s.note "
+        "FROM items i JOIN item_stocks s ON s.item_id=i.id "
+        "WHERE i.is_kit=1 AND i.is_deleted=0 "
+        "ORDER BY i.id, s.id"
+    ).fetchall()
+
+    # 編輯整組填寫的建議存放位置（櫃子/位置/備註）；只輸出文字，不計入數量
+    suggested_by_kit = _group_by_kit(conn.execute(
+        "SELECT kl.kit_id, kl.cabinet, kl.position, kl.note FROM kit_locations kl "
+        "JOIN kits k ON k.id=kl.kit_id JOIN items i ON i.id=k.item_id "
+        "WHERE i.is_kit=1 AND i.is_deleted=0 ORDER BY kl.kit_id, kl.id"
+    ))
+
+    # 組成材料（BOM）與材料目前總庫存
+    components_by_kit = _group_by_kit(conn.execute(
+        "SELECT ki.kit_id, ki.item_id, ki.qty AS need_qty, m.brand, m.name, m.code, m.unit, "
+        "COALESCE((SELECT SUM(s.qty) FROM item_stocks s WHERE s.item_id=ki.item_id), 0) AS stock "
+        "FROM kit_items ki JOIN items m ON m.id=ki.item_id "
+        "JOIN kits k ON k.id=ki.kit_id JOIN items i ON i.id=k.item_id "
+        "WHERE i.is_kit=1 AND i.is_deleted=0 ORDER BY ki.kit_id, ki.id"
+    ))
+    return kit_items, kit_positions, suggested_by_kit, components_by_kit
 
 
 def _query_kit_export(start, end) -> _KitExportData:
     """整組匯出所需資料。"""
     with db_session() as conn:
-        # 查詢整組品項（is_kit=1）；kits 定義提供 kit_id / 備註，庫存區與品牌型號以 items 為準
-        kit_items = conn.execute(
-            "SELECT i.id, i.site, i.brand, i.name, i.code, i.unit, i.low_stock, i.prepared_qty, "
-            "k.id AS kit_id, k.note "
-            "FROM items i LEFT JOIN kits k ON k.item_id=i.id "
-            "WHERE i.is_kit=1 AND i.is_deleted=0 "
-            "ORDER BY i.brand COLLATE NOCASE, i.name, i.id"
-        ).fetchall()
-
-        # item_stocks 是整組實際位置與數量的唯一來源
-        kit_positions = conn.execute(
-            "SELECT i.id, i.brand, i.name, i.code, i.unit, s.location, s.qty, s.note "
-            "FROM items i JOIN item_stocks s ON s.item_id=i.id "
-            "WHERE i.is_kit=1 AND i.is_deleted=0 "
-            "ORDER BY i.id, s.id"
-        ).fetchall()
-
-        # 編輯整組填寫的建議存放位置（櫃子/位置/備註）；只輸出文字，不計入數量
-        suggested_by_kit: dict = {}
-        for row in conn.execute(
-            "SELECT kl.kit_id, kl.cabinet, kl.position, kl.note FROM kit_locations kl "
-            "JOIN kits k ON k.id=kl.kit_id JOIN items i ON i.id=k.item_id "
-            "WHERE i.is_kit=1 AND i.is_deleted=0 ORDER BY kl.kit_id, kl.id"
-        ):
-            suggested_by_kit.setdefault(row["kit_id"], []).append(row)
-
-        # 組成材料（BOM）與材料目前總庫存
-        components_by_kit: dict = {}
-        for row in conn.execute(
-            "SELECT ki.kit_id, ki.item_id, ki.qty AS need_qty, m.brand, m.name, m.code, m.unit, "
-            "COALESCE((SELECT SUM(s.qty) FROM item_stocks s WHERE s.item_id=ki.item_id), 0) AS stock "
-            "FROM kit_items ki JOIN items m ON m.id=ki.item_id "
-            "JOIN kits k ON k.id=ki.kit_id JOIN items i ON i.id=k.item_id "
-            "WHERE i.is_kit=1 AND i.is_deleted=0 ORDER BY ki.kit_id, ki.id"
-        ):
-            components_by_kit.setdefault(row["kit_id"], []).append(row)
-
         # 查詢整組異動（只含組裝/拆解）
         movement_sql = (
             "SELECT m.created_at, m.item_id, m.delta, m.before_qty, m.after_qty, "
@@ -924,16 +965,27 @@ def _query_kit_export(start, end) -> _KitExportData:
         )
         movements = conn.execute(movement_sql, [movement_time.datetime_to_sql(start), movement_time.datetime_to_sql(end)]).fetchall()
         
-        qty_types = {row["name"]: row["qty_type"] for row in conn.execute("SELECT name, qty_type FROM units")}
-        cabinet_notes = _load_cabinet_notes(conn)
-    
-    return _KitExportData(kit_items, kit_positions, suggested_by_kit, components_by_kit, movements, qty_types, cabinet_notes)
+        day, stock_label = _stock_source(conn, end)
+        if day is None:
+            kit_items, kit_positions, suggested_by_kit, components_by_kit = _query_live_kit_stock(conn)
+            qty_types = {row["name"]: row["qty_type"] for row in conn.execute("SELECT name, qty_type FROM units")}
+            cabinet_notes = _load_cabinet_notes(conn)
+        else:
+            kit_items = stock_snapshot.load_items(conn, day, True)
+            kit_positions = stock_snapshot.load_positions(conn, day, True)
+            suggested_by_kit = _group_by_kit(stock_snapshot.load_kit_locations(conn, day))
+            components_by_kit = _group_by_kit(stock_snapshot.load_kit_components(conn, day))
+            qty_types = stock_snapshot.load_qty_types(conn, day)
+            cabinet_notes = stock_snapshot.load_cabinet_notes(conn, day)
+
+    return _KitExportData(kit_items, kit_positions, suggested_by_kit, components_by_kit, movements, qty_types,
+                          cabinet_notes, stock_label)
 
 
 def _build_kit_workbook(selected_sections, period_text, data: _KitExportData):
     """依所選工作表建立整組活頁簿（尚未套用全域樣式）。"""
     (kit_items, kit_positions, suggested_by_kit, components_by_kit,
-     movements, qty_types, cabinet_notes) = data
+     movements, qty_types, cabinet_notes, _) = data
     wb = _new_workbook()
     
     
@@ -959,7 +1011,7 @@ def _build_kit_workbook(selected_sections, period_text, data: _KitExportData):
     
     if "positions" in selected_sections:
         position = wb.create_sheet("整組－位置明細")
-        _style_title(position, "整組－位置明細", period_text, header_count=11)
+        _style_title(position, "整組－位置明細", period_text, header_count=10)
         _build_kit_position_sheet(position, kit_items, kit_positions, suggested_by_kit, qty_types, cabinet_notes)
 
     if "components" in selected_sections:
@@ -1003,7 +1055,7 @@ def export_kit_excel(month: str | None = None, start_date: str | None = None, en
     start, end, period, display_period = _resolve_export_period(month, start_date, end_date, days)
     
     data = _query_kit_export(start, end)
-    wb = _build_kit_workbook(selected_sections, _period_text(period, display_period), data)
+    wb = _build_kit_workbook(selected_sections, f"{_period_text(period, display_period)}　{data.stock_label}", data)
     content = _finalize_workbook(wb)
     return xlsx_download(content, _report_filename("整組報表", month, start_date, end_date))
 
@@ -1080,6 +1132,9 @@ def _build_stockout_movement_sheet(movement, movements, period_text):
                 cell.number_format = "@"
 
         row += 1
+
+    # 原生表格提供標題列篩選，與其他匯出的異動紀錄一致
+    _add_table(movement, "tblMovement", 5)
 
     # 凍結窗格
     id_column = {'已領出－異動紀錄': 3}.get(movement.title)

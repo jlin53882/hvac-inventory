@@ -15,6 +15,8 @@ import pytest
 # 必須在任何 `import app.*` 之前設定：測試的 server/gcal log 一律寫進 logs/test，不污染正式 logs/。
 # （conftest 在收集測試模組之前載入；已由外部指定 HVAC_LOG_DIR 時尊重外部設定。）
 os.environ.setdefault("HVAC_LOG_DIR", str(Path(__file__).resolve().parent.parent / "logs" / "test"))
+# 測試啟動 app 時不跑每日庫存快照排程（快照行為由 test_stock_snapshot.py 直接呼叫驗證）。
+os.environ.setdefault("HVAC_STOCK_SNAPSHOT", "0")
 
 
 @pytest.fixture(autouse=True)

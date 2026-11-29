@@ -30,7 +30,7 @@ from app.database import db_session, init_db
 from app.routes import appointments, auth, cabinets, export, items, gcal_keys, kits, lookup, movements, petty_cash, photos, quotations, quotation_uploads, service_types, signed_reports, stats, stockout, stocktake, transfers, users, units, work_progress
 from app.services.auth import cleanup_expired, init_admin_if_missing, require_login
 from app.services.file_storage import asset_media_type, asset_variant_path, get_asset
-from app.services import sync_scheduler
+from app.services import stock_snapshot, sync_scheduler
 from app.services.app_log import get_logger, setup_logging
 
 logger = get_logger(__name__)
@@ -48,7 +48,13 @@ async def lifespan(app: FastAPI):
         cleanup_expired(_conn)      # 2026-08-15：啟動時清理過期 session（避免 sessions 表無限增長）
         init_admin_if_missing(_conn)
         sync_scheduler.start()   # worker 一律啟動；無啟用 key 時單輪 no-op
+    if app_config.stock_snapshot_enabled():
+        try:
+            stock_snapshot.start()
+        except Exception:  # noqa: BLE001 - 快照排程啟動失敗不得阻擋伺服器
+            logger.exception("庫存快照排程器啟動失敗")
     yield
+    stock_snapshot.stop()
     sync_scheduler.stop()
     logger.info("server shutdown")
 

@@ -1,6 +1,7 @@
 // 庫存管理系統 - 整組 Modal（v8 拆分；材料選擇為 demo 樣式：已選列 + 單一可搜尋框）
 
 import { apiFetch } from '../../core/api-client.js';
+import { Qty } from '../../core/qty.js';
 import { loadData } from '../shell/data-refresh.js';
 import { appState } from '../../core/state.js';
 import { setGlobalCabinetList } from '../../core/shared-read-model.js';
@@ -25,6 +26,7 @@ export function openKitModal() {
   kitsState.kitLocationRows = [];
   document.getElementById('k-name').value = '';
   document.getElementById('k-note').value = '';
+  document.getElementById('k-lowstock').value = '0';
   document.getElementById('k-brand').value = '';
   document.getElementById('k-code').value = '';
   document.getElementById('k-site').value = 'office';
@@ -51,6 +53,14 @@ export function removeKitCompRow(idx) {
   renderKitCompRows();
 }
 
+// 讀取低庫存警示值（比照單一庫存：支援分數、空白視為 0）；不合法回 null
+function readKitLowStock() {
+  const raw = document.getElementById('k-lowstock').value.trim();
+  const parsed = Qty.parse(raw === '' ? '0' : raw);
+  if (parsed.error || parsed.value < 0) { toast('警示值不能為負數', 'error'); return null; }
+  return parsed.value;
+}
+
 export function setKitSubmitBusy(isBusy) {
   const btn = document.getElementById('kit-submit');
   if (!btn) return;
@@ -69,12 +79,14 @@ export async function submitKit() {
     .filter(r => r.item_id && r.qty > 0)
     .map(r => ({ item_id: parseInt(r.item_id), qty: r.qty }));
   if (!items.length) { toast('請至少加入一個材料', 'error'); return; }
+  const lowStock = readKitLowStock();
+  if (lowStock === null) return;
   const locations = getKitLocations();
   setKitSubmitBusy(true);
   try {
     const data = await apiFetch('/api/kits', {
       method: 'POST',
-      json: { name: name, brand: brand, code: code, site: appState.currentSite, items: items, locations: locations, note: document.getElementById('k-note').value.trim() },
+      json: { name: name, brand: brand, code: code, site: appState.currentSite, items: items, locations: locations, low_stock: lowStock, note: document.getElementById('k-note').value.trim() },
       fallback: '新增失敗'
     });
     const kitId = data.id;
@@ -121,12 +133,14 @@ export async function submitKitEdit() {
     .map(r => ({ item_id: parseInt(r.item_id), qty: r.qty }));
   if (!items.length) { toast('請至少加入一個材料', 'error'); return; }
   if (!kitsState.editingKitId) { toast('編輯目標遺失，請重開', 'error'); return; }
+  const lowStock = readKitLowStock();
+  if (lowStock === null) return;
   const locations = getKitLocations();
   setKitSubmitBusy(true);
   try {
     const saved = await apiFetch(`/api/kits/${kitsState.editingKitId}`, {
       method: 'PUT',
-      json: { name: name, brand: brand, code: code, items: items, locations: locations, note: document.getElementById('k-note').value.trim(),
+      json: { name: name, brand: brand, code: code, items: items, locations: locations, low_stock: lowStock, note: document.getElementById('k-note').value.trim(),
               updated_at: kitsState.kitUpdatedAt },
       fallback: '儲存失敗'
     });

@@ -4,7 +4,7 @@ const { installApiClient, loadModules, mockResponse, seedReadModels } = require(
 
 const box = { innerHTML: '' };
 const elements = Object.fromEntries(
-  ['k-name', 'k-note', 'k-brand', 'k-code', 'k-site'].map((id) => [id, { value: '' }]),
+  ['k-name', 'k-note', 'k-brand', 'k-code', 'k-site', 'k-lowstock'].map((id) => [id, { value: '' }]),
 );
 const selectedPhoto = { name: 'kit.jpg' };
 elements['k-photo-input'] = { files: [selectedPhoto], addEventListener() {} };
@@ -98,7 +98,7 @@ const context = vm.createContext({
 });
 
 installApiClient(context);
-loadModules(context, 'features/inventory/photo.js', 'features/kits/state.js', 'features/kits/kit-modal.js', 'features/kits/page.js');
+loadModules(context, 'core/qty.js', 'features/inventory/photo.js', 'features/kits/state.js', 'features/kits/kit-modal.js', 'features/kits/page.js');
 seedReadModels(context, { allItems: [unrelatedItem, { id: 42, has_photo: true }], currentKitItems: [kit], globalCabinetList: [] });
 context.renderKitCompRows = () => {};
 context.renderKitLocationRows = () => {};
@@ -145,6 +145,7 @@ async function verifyCreatePreviewContract() {
 
   const createRequest = calls.fetch.find((request) => request.url === '/api/kits' && request.method === 'POST');
   assert.ok(createRequest, 'new Kit should be created before the background photo upload');
+  assert.equal(elements['k-lowstock'].value, '0', 'new Kit mode defaults the low-stock threshold to 0');
   const upload = calls.fetch.find(
     (request) => request.url === '/api/kits/7/photo' && request.method === 'POST',
   );

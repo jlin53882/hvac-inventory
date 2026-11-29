@@ -230,6 +230,7 @@ class KitCreate(BaseModel):
     items: list  # [{item_id, qty}]
     locations: list[KitLocation] = Field(default_factory=list)  # UI display metadata only; stock positions live in item_stocks
     note: str = ""
+    low_stock: Optional[float] = Field(None, ge=0, allow_inf_nan=False)  # 存 items.low_stock；None = 建立用 0、編輯保留原值
     updated_at: Optional[str] = None  # 2026-08-14 樂觀鎖：前端編輯整組時的 updated_at 快照
 
 

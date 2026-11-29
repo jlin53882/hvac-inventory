@@ -416,7 +416,7 @@
       <label class="inventory-export-period-choice"><input type="radio" id="kit-export-custom-mode" name="kit-export-period">自訂日期</label>
       <div class="inventory-export-period-fields" id="kit-export-custom-fields" hidden><input id="kit-export-start" type="date" aria-label="開始日期"> ～ <input id="kit-export-end" type="date" aria-label="結束日期"></div>
     </div>
-    <div class="inventory-export-section"><strong>匯出內容</strong><div class="inventory-export-content-list" id="kit-export-content"><label><input type="checkbox" data-section="overview">總覽</label><label><input type="checkbox" data-section="inventory" checked>庫存總表</label><label><input type="checkbox" data-section="positions" checked>位置明細</label><label><input type="checkbox" data-section="components">組成材料</label><label><input type="checkbox" data-section="alerts">庫存警示</label><label><input type="checkbox" data-section="movements" checked>異動紀錄</label></div><p class="inventory-export-note">ℹ️ 位置明細含庫存位置與建議存放位置；整組報表只含組裝/拆解異動。</p></div>
+    <div class="inventory-export-section"><strong>匯出內容</strong><div class="inventory-export-content-list" id="kit-export-content"><label><input type="checkbox" data-section="overview">總覽</label><label><input type="checkbox" data-section="inventory" checked>庫存總表</label><label><input type="checkbox" data-section="positions" checked>位置明細</label><label><input type="checkbox" data-section="components">組成材料</label><label><input type="checkbox" data-section="alerts">庫存警示</label><label><input type="checkbox" data-section="movements" checked>異動紀錄</label></div><p class="inventory-export-note">ℹ️ 位置明細在庫存位置空白時帶入建議存放位置；整組報表只含組裝/拆解異動。</p></div>
     <div class="modal-actions inventory-export-dialog__footer"><button class="btn btn--secondary btn--md btn-cancel" data-action="kits-export-close">取消</button><button class="btn btn--primary btn--md btn-confirm" id="kit-export-submit" data-action="kits-export-submit">匯出報表</button></div>
   </div>
 </div>
@@ -707,6 +707,10 @@
       <label>組成材料*（每組至少新增一項，並填寫品項與數量）</label>
       <div id="kit-comps"></div>
       <button class="btn btn--ghost btn--sm btn-add-row u-mt-0" data-action="kits-comp-add">＋ 加入另一材料</button>
+    </div>
+    <div class="form-row">
+      <label>低庫存警示值(選填)</label>
+      <input type="text" inputmode="decimal" id="k-lowstock" placeholder="0 = 不警示">
     </div>
     <div class="form-row">
       <label>備註(選填)</label>

@@ -45,7 +45,7 @@ def list_kits(site: Optional[InventorySiteQuery] = None):
             params = (site,)
         kits = conn.execute(
             f"SELECT k.id, k.item_id, k.name, k.note, k.created_at, k.updated_at, "
-            f"i.unit, i.brand, i.code, i.site FROM kits k "
+            f"i.unit, i.brand, i.code, i.site, i.low_stock FROM kits k "
             f"JOIN items i ON i.id = k.item_id{where} AND i.is_deleted = 0 ORDER BY k.name",
             params).fetchall()
         comps_by_kit: dict = {}
@@ -129,8 +129,8 @@ def create_kit(kit: KitCreate):
                 _validate_kit_comp(conn, comp, i, site)
             # 建立套件品項（v10：主檔 + 一筆空位置 stock）
             cur = conn.execute(
-                "INSERT INTO items (brand, code, name, unit, is_kit, site) VALUES (?,?,?,?,1,?)",
-                (kit.brand.strip(), kit.code.strip(), kit.name, "組", site),
+                "INSERT INTO items (brand, code, name, unit, is_kit, site, low_stock) VALUES (?,?,?,?,1,?,?)",
+                (kit.brand.strip(), kit.code.strip(), kit.name, "組", site, canonical_qty(kit.low_stock or 0)),
             )
             kit_item_id = cur.lastrowid
             conn.execute("INSERT INTO item_stocks (item_id, location, qty, note) VALUES (?,?,?,?)",
@@ -220,6 +220,9 @@ def update_kit(kit_id: int, kit: KitCreate):
         try:
             conn.execute("UPDATE items SET name=?, brand=?, code=?, updated_at=? WHERE id=?",
                          (kit.name, kit.brand.strip(), kit.code.strip(), datetime.datetime.now().isoformat(), row["item_id"]))
+            if kit.low_stock is not None:
+                conn.execute("UPDATE items SET low_stock=? WHERE id=?",
+                             (canonical_qty(kit.low_stock), row["item_id"]))
         except sqlite3.IntegrityError as exc:
             if "idx_items_unique" in str(exc) or "UNIQUE constraint failed" in str(exc):
                 raise HTTPException(400, "相同的整組已存在，請調整品牌、型號或名稱") from exc

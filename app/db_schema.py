@@ -473,4 +473,30 @@ SCHEMA_SQL = """
     CREATE INDEX IF NOT EXISTS idx_engineering_groups_category ON engineering_expense_groups(category_id);
     CREATE INDEX IF NOT EXISTS idx_engineering_receipts_group ON engineering_expense_receipts(group_id);
     CREATE INDEX IF NOT EXISTS idx_engineering_details_receipt ON engineering_expense_details(receipt_id);
+    -- 每日庫存快照：不設外鍵到現有資料表，之後改名、搬櫃或刪除品項不影響舊快照
+    CREATE TABLE IF NOT EXISTS stock_snapshots (
+        snapshot_date TEXT PRIMARY KEY, captured_at TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('daily', 'catchup')),
+        item_count INTEGER NOT NULL DEFAULT 0, stock_count INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS stock_snapshot_items (
+        snapshot_date TEXT NOT NULL REFERENCES stock_snapshots(snapshot_date) ON DELETE CASCADE, item_id INTEGER NOT NULL,
+        is_kit INTEGER NOT NULL, site TEXT, category TEXT, brand TEXT, name TEXT, code TEXT, unit TEXT, qty_type TEXT,
+        low_stock REAL, prepared_qty REAL, kit_id INTEGER, kit_note TEXT,
+        PRIMARY KEY (snapshot_date, item_id)
+    ) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS stock_snapshot_stocks (
+        snapshot_date TEXT NOT NULL REFERENCES stock_snapshots(snapshot_date) ON DELETE CASCADE, stock_id INTEGER NOT NULL,
+        item_id INTEGER NOT NULL, location TEXT, qty REAL, note TEXT, cabinet_note TEXT,
+        PRIMARY KEY (snapshot_date, stock_id)
+    ) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS stock_snapshot_kit_components (
+        snapshot_date TEXT NOT NULL REFERENCES stock_snapshots(snapshot_date) ON DELETE CASCADE, component_id INTEGER NOT NULL,
+        kit_id INTEGER NOT NULL, item_id INTEGER NOT NULL, need_qty REAL, brand TEXT, name TEXT, code TEXT, unit TEXT,
+        stock REAL, PRIMARY KEY (snapshot_date, component_id)
+    ) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS stock_snapshot_kit_locations (
+        snapshot_date TEXT NOT NULL REFERENCES stock_snapshots(snapshot_date) ON DELETE CASCADE, location_id INTEGER NOT NULL,
+        kit_id INTEGER NOT NULL, cabinet TEXT, position TEXT, note TEXT, cabinet_note TEXT,
+        PRIMARY KEY (snapshot_date, location_id)
+    ) WITHOUT ROWID;
 """

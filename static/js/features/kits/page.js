@@ -303,6 +303,7 @@ export async function editKit(kitId) {
   document.getElementById('k-name').value = kit.name;
 
   document.getElementById('k-note').value = kit.note || '';
+  document.getElementById('k-lowstock').value = String(kit.low_stock || 0);
   document.getElementById('k-brand').value = kit.brand || '';
   document.getElementById('k-code').value = kit.code || '';
   document.getElementById('k-site').value = kit.site || 'office';

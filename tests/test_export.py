@@ -113,8 +113,8 @@ def test_export_invalid_date_range_returns_400(client):
 
 def test_export_formula_contract_and_tables(client):
     item = add_item(client)
-    insert_movement(item["id"], "2026-09-05 10:00:00")
-    book = export_book(client, month="2026-09")
+    insert_movement(item["id"], movement_time.now_sql())
+    book = export_book(client)  # 期末日為今天 → 即時庫存
     inventory = book["單一庫存－庫存總表"]
     assert set(inventory.tables) == {"tblInventory"}
     assert set(book["單一庫存－位置明細"].tables) == {"tblPosition"}
@@ -294,7 +294,7 @@ def test_export_movement_integer_and_decimal_number_formats(client):
     assert decimal_row[7].number_format == "#,##0.###"
 
 
-def test_export_includes_assembled_kit_inventory(client):
+def test_export_excludes_kit_items_from_single_inventory(client):
     material = add_item(client, name="組裝材料", code="KIT-MAT", qty=10)
     kit_response = client.post("/api/kits", json={
         "name": "測試整組", "brand": "測試牌", "code": "KIT-001",
@@ -308,11 +308,8 @@ def test_export_includes_assembled_kit_inventory(client):
     book = export_book(client)
     inventory_rows = [r for r in book["單一庫存－庫存總表"].iter_rows(min_row=6, values_only=True) if r[0]]
     position_rows = [r for r in book["單一庫存－位置明細"].iter_rows(min_row=6, values_only=True) if r[0]]
-    assert any(row[0] == kit["item_id"] for row in inventory_rows)
-    kit_positions = [row for row in position_rows if row[0] == kit["item_id"]]
-    assert kit_positions and kit_positions[0][7] == 2
-    kit_inventory = next(row for row in inventory_rows if row[0] == kit["item_id"])
-    assert isinstance(kit_inventory[8], str) and "tblPosition" in kit_inventory[8]
+    assert {row[0] for row in inventory_rows} == {material["id"]}
+    assert {row[0] for row in position_rows} == {material["id"]}
 
 
 def test_kit_export_inventory_total_matches_real_stock_position_rows(client):
@@ -381,8 +378,12 @@ def test_export_kit_assemble_disassemble_movements_are_preserved(client):
     assert client.post(f"/api/kits/{kit['id']}/assemble", json={"qty": 1}).status_code == 200
     assert client.post(f"/api/kits/{kit['id']}/disassemble", json={"qty": 1}).status_code == 200
 
+    insert_movement(kit["item_id"], movement_time.now_sql(), delta=-1, reason="出庫")
+
     book = export_book(client)
-    reasons = [row[11] for row in book["單一庫存－異動紀錄"].iter_rows(min_row=6, values_only=True) if row[0]]
+    rows = [row for row in book["單一庫存－異動紀錄"].iter_rows(min_row=6, values_only=True) if row[0]]
+    assert not [row for row in rows if row[2] == kit["item_id"]], "整組品項的任何異動都不進單一庫存匯出"
+    reasons = [row[11] for row in rows]
     
     # 單一庫存應有子材料 movement
     assert any(str(reason).startswith("組裝套件:") for reason in reasons), "應有『組裝套件:...』"
@@ -689,6 +690,11 @@ def test_stockout_export_headers_and_site_labels(client):
     # 驗證 site label（G 欄應是「公司」而非「office」）
     assert ws["G6"].value == "公司", f"Site should display as '公司', got '{ws['G6'].value}'"
     
+    # 標題列需有篩選（原生表格）
+    table = ws.tables["tblMovement"]
+    assert table.ref == f"A5:L{ws.max_row}"
+    assert table.autoFilter is not None and table.autoFilter.ref == table.ref
+
     # 驗證 workbook 可正常載入（round-trip）
     assert book is not None
     assert "已領出－異動紀錄" in book.sheetnames
@@ -884,13 +890,13 @@ def test_kit_export_includes_suggested_locations_site_prepared_and_components(cl
     assert row["備註"] == "整組備註"
 
     headers, rows = _kit_sheet_rows(book["整組－位置明細"], kit["item_id"])
-    suggested = [dict(zip(headers, r)) for r in rows if r[headers.index("位置類型")] == "建議存放位置"]
-    assert [(r["位置"], r["位置數量"], r["位置備註"]) for r in suggested] == [
-        ("編號B | 1-1", None, "123"),
-        ("'=HYPERLINK(\"x\")", None, "'@危險"),
-    ], "建議存放位置需輸出文字、不計數量，且字串欄位防公式注入"
-    stock_rows = [dict(zip(headers, r)) for r in rows if r[headers.index("位置類型")] == "庫存位置"]
-    assert sum(r["位置數量"] for r in stock_rows) == 0
+    assert "位置類型" not in headers
+    assert len(rows) == 1, "建議位置合併進庫存列，不另起列"
+    position = dict(zip(headers, rows[0]))
+    assert position["位置"] == "編號B | 1-1、=HYPERLINK(\"x\")"
+    assert position["位置數量"] == 0
+    # 建立整組時庫存列備註沿用整組備註；庫存列已有備註就不覆蓋
+    assert position["位置備註"] == "整組備註"
 
     headers, rows = _kit_sheet_rows(book["整組－組成材料"], kit["item_id"])
     comps = {r[headers.index("材料編號(系統編號)")]: dict(zip(headers, r)) for r in rows}
@@ -978,12 +984,8 @@ def test_kit_export_quantity_uses_item_stocks_only(client):
     assert row["存放位置"] == "編號C | 1-1、編號D | 2-1"  # 建議位置只以文字出現
 
     headers, rows = _kit_sheet_rows(book["整組－位置明細"], kit["item_id"])
-    by_type = {}
-    for r in rows:
-        d = dict(zip(headers, r))
-        by_type.setdefault(d["位置類型"], []).append((d["位置"], d["位置數量"]))
-    assert by_type["庫存位置"] == [("編號A | 1-1", 2), ("編號B | 1-1", 3)]
-    assert by_type["建議存放位置"] == [("編號C | 1-1", None), ("編號D | 2-1", None)], "建議位置數量必須留空，不得為 0/1"
+    positions = [(d["位置"], d["位置數量"]) for d in (dict(zip(headers, r)) for r in rows)]
+    assert positions == [("編號A | 1-1", 2), ("編號B | 1-1", 3)], "實際位置已填時不帶入、不另列建議位置"
 
     overview = {r[0]: r[1] for r in book["01 整組－總覽"].iter_rows(min_row=6, values_only=True) if r[0]}
     assert overview["總庫存"] == 5 and overview["待領出"] == 2
@@ -1038,5 +1040,95 @@ def test_position_sheets_include_cabinet_note_from_settings(client):
     }).json()
     kit_book = load_workbook(io.BytesIO(client.get("/api/kit-export?sections=positions").content))
     headers, rows = _kit_sheet_rows(kit_book["整組－位置明細"], kit["item_id"])
-    suggested = [dict(zip(headers, r)) for r in rows if r[headers.index("位置類型")] == "建議存放位置"]
-    assert [(r["位置"], r["櫃子說明"]) for r in suggested] == [("編號Z | 2-1", "二樓東側")]
+    filled = [dict(zip(headers, r)) for r in rows]
+    assert [(r["位置"], r["櫃子說明"]) for r in filled] == [("編號Z | 2-1", "二樓東側")]
+
+
+def _kit_position_dicts(client, kit_item_id):
+    response = client.get("/api/kit-export?sections=positions")
+    assert response.status_code == 200, response.text
+    headers, rows = _kit_sheet_rows(load_workbook(io.BytesIO(response.content))["整組－位置明細"], kit_item_id)
+    return [dict(zip(headers, r)) for r in rows]
+
+
+def _create_export_kit(client, code, locations):
+    material = add_item(client, name=f"{code}材料", code=f"{code}-MAT", qty=10)
+    created = client.post("/api/kits", json={
+        "name": f"{code}整組", "brand": "測試牌", "code": code, "site": "office",
+        "items": [{"item_id": material["id"], "qty": 1}], "locations": locations,
+    })
+    assert created.status_code == 201, created.text
+    return created.json()
+
+
+def test_kit_position_sheet_merges_suggested_locations_into_blank_stock_row(client):
+    """空白庫存列帶入建議位置與備註；多個建議位置併成一格、數量只列一次；未填位置維持空白。"""
+    for name, note in (("編號M", "一樓"), ("編號N", "二樓")):
+        assert client.post("/api/cabinets", json={"name": name, "note": note}).status_code in (200, 201)
+    kit = _create_export_kit(client, "KIT-MERGE", [
+        {"cabinet": "編號M", "position": "1-1", "note": "上層"},
+        {"cabinet": "編號N", "position": "2-1", "note": "下層"},
+    ])
+    assert client.post(f"/api/kits/{kit['id']}/assemble", json={"qty": 3}).status_code == 200
+    empty = _create_export_kit(client, "KIT-NOLOC", [])
+    formula = _create_export_kit(client, "KIT-FORMULA", [{"cabinet": "=1+1", "position": "", "note": "@x"}])
+
+    rows = _kit_position_dicts(client, kit["item_id"])
+    assert [(r["位置"], r["位置數量"], r["位置備註"], r["櫃子說明"]) for r in rows] == [
+        ("編號M | 1-1、編號N | 2-1", 3, "上層；下層", "一樓、二樓"),
+    ]
+    rows = _kit_position_dicts(client, empty["item_id"])
+    assert [(r["位置"], r["位置數量"], r["位置備註"], r["櫃子說明"]) for r in rows] == [(None, 0, None, None)]
+    rows = _kit_position_dicts(client, formula["item_id"])
+    assert [(r["位置"], r["位置備註"]) for r in rows] == [("'=1+1", "'@x")], "帶入的字串仍需防公式注入"
+    conn = app_db.get_db()
+    try:
+        stored = conn.execute("SELECT location, note FROM item_stocks WHERE item_id=?", (kit["item_id"],)).fetchall()
+    finally:
+        conn.close()
+    assert [tuple(row) for row in stored] == [("", "")], "匯出不得改寫資料庫"
+
+
+def test_kit_position_sheet_fills_only_blank_rows_among_multiple_stocks(client):
+    kit = _create_export_kit(client, "KIT-MIXED", [{"cabinet": "編號S", "position": "1-1", "note": "建議"}])
+    conn = app_db.get_db()
+    try:
+        conn.execute("INSERT INTO item_stocks (item_id, location, qty, note) VALUES (?,?,?,?)",
+                     (kit["item_id"], "實際櫃 | 3-3", 2, ""))
+        conn.commit()
+    finally:
+        conn.close()
+    rows = _kit_position_dicts(client, kit["item_id"])
+    assert [(r["位置"], r["位置數量"], r["位置備註"]) for r in rows] == [
+        ("編號S | 1-1", 0, "建議"), ("實際櫃 | 3-3", 2, None),
+    ]
+
+
+def test_kit_low_stock_create_update_list_and_export_status(client):
+    """整組低庫存警示值存 items.low_stock：預設 0、編輯可改、未帶欄位保留原值、匯出依此判定。"""
+    material = add_item(client, name="門檻材料", code="KIT-LOW-MAT", qty=10)
+    payload = {"name": "門檻整組", "brand": "測試牌", "code": "KIT-LOW", "site": "office",
+               "items": [{"item_id": material["id"], "qty": 1}]}
+    default_kit = client.post("/api/kits", json={**payload, "name": "預設整組", "code": "KIT-LOW-0"}).json()
+    kit = client.post("/api/kits", json={**payload, "low_stock": 2}).json()
+
+    def stored():
+        return {k["id"]: k["low_stock"] for k in client.get("/api/kits?site=all").json()}
+
+    assert stored()[default_kit["id"]] == 0 and stored()[kit["id"]] == 2
+    assert client.put(f"/api/kits/{kit['id']}", json=payload).status_code == 200
+    assert stored()[kit["id"]] == 2, "未帶 low_stock 的舊請求不得清掉原值"
+    assert client.put(f"/api/kits/{kit['id']}", json={**payload, "low_stock": 1.5}).status_code == 200
+    assert stored()[kit["id"]] == 1.5
+    for bad in (-1, "abc"):
+        assert client.put(f"/api/kits/{kit['id']}", json={**payload, "low_stock": bad}).status_code == 422
+        assert client.post("/api/kits", json={**payload, "code": "KIT-LOW-BAD", "low_stock": bad}).status_code == 422
+    assert stored()[kit["id"]] == 1.5
+
+    assert client.post(f"/api/kits/{kit['id']}/assemble", json={"qty": 1}).status_code == 200
+    book = load_workbook(io.BytesIO(client.get("/api/kit-export?sections=inventory").content))
+    headers, rows = _kit_sheet_rows(book["整組－庫存總表"], kit["item_id"])
+    row = dict(zip(headers, rows[0]))
+    assert (row["低庫存門檻"], row["可用庫存"], row["庫存狀態"]) == (1.5, 1, "低庫存")
+    assert client.put(f"/api/kits/{kit['id']}", json={**payload, "low_stock": 0}).status_code == 200
+    assert stored()[kit["id"]] == 0

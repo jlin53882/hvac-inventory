@@ -106,6 +106,11 @@ def use_frontend_source() -> bool:
     return os.environ.get("HVAC_FRONTEND_SOURCE") == "1"
 
 
+def stock_snapshot_enabled() -> bool:
+    """每日庫存快照排程是否啟用（預設啟用；HVAC_STOCK_SNAPSHOT=0 停用，供測試與副本環境使用）。"""
+    return os.environ.get("HVAC_STOCK_SNAPSHOT") != "0"
+
+
 # ---------- Discord Webhook ----------
 DISCORD_WEBHOOK_URL = os.environ.get("DISCORD_WEBHOOK_URL", "")
 GCAL_SYNC_WEBHOOK_URL = os.environ.get("GCAL_SYNC_WEBHOOK_URL", "")

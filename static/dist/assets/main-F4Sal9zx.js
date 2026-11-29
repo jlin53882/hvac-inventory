@@ -8689,6 +8689,7 @@ function openKitModal() {
 	kitsState.kitLocationRows = [];
 	document.getElementById("k-name").value = "";
 	document.getElementById("k-note").value = "";
+	document.getElementById("k-lowstock").value = "0";
 	document.getElementById("k-brand").value = "";
 	document.getElementById("k-code").value = "";
 	document.getElementById("k-site").value = "office";
@@ -8709,6 +8710,15 @@ function addKitCompRow() {
 function removeKitCompRow(idx) {
 	kitsState.kitModalCompRows.splice(idx, 1);
 	renderKitCompRows();
+}
+function readKitLowStock() {
+	const raw = document.getElementById("k-lowstock").value.trim();
+	const parsed = Qty.parse(raw === "" ? "0" : raw);
+	if (parsed.error || parsed.value < 0) {
+		toast("警示值不能為負數", "error");
+		return null;
+	}
+	return parsed.value;
 }
 function setKitSubmitBusy(isBusy) {
 	const btn = document.getElementById("kit-submit");
@@ -8733,6 +8743,8 @@ async function submitKit() {
 		toast("請至少加入一個材料", "error");
 		return;
 	}
+	const lowStock = readKitLowStock();
+	if (lowStock === null) return;
 	const locations = getKitLocations();
 	setKitSubmitBusy(true);
 	try {
@@ -8745,6 +8757,7 @@ async function submitKit() {
 				site: appState.currentSite,
 				items,
 				locations,
+				low_stock: lowStock,
 				note: document.getElementById("k-note").value.trim()
 			},
 			fallback: "新增失敗"
@@ -8797,6 +8810,8 @@ async function submitKitEdit() {
 		toast("編輯目標遺失，請重開", "error");
 		return;
 	}
+	const lowStock = readKitLowStock();
+	if (lowStock === null) return;
 	const locations = getKitLocations();
 	setKitSubmitBusy(true);
 	try {
@@ -8808,6 +8823,7 @@ async function submitKitEdit() {
 				code,
 				items,
 				locations,
+				low_stock: lowStock,
 				note: document.getElementById("k-note").value.trim(),
 				updated_at: kitsState.kitUpdatedAt
 			},
@@ -9192,6 +9208,7 @@ async function editKit(kitId) {
 	}));
 	document.getElementById("k-name").value = kit.name;
 	document.getElementById("k-note").value = kit.note || "";
+	document.getElementById("k-lowstock").value = String(kit.low_stock || 0);
 	document.getElementById("k-brand").value = kit.brand || "";
 	document.getElementById("k-code").value = kit.code || "";
 	document.getElementById("k-site").value = kit.site || "office";
@@ -10639,7 +10656,7 @@ function renderStockoutDesktopRow(o, isViewer) {
 	const returnLocation = isReturn && o.return_location ? `<span class="stockout-destination-badge return-location">📍 ${esc(returnSite)}${esc(returnSeparator)}${esc(o.return_location)}</span>` : "";
 	const returned = returnReverted ? "<span class=\"stockout-returned-badge revoked\">↩️ 已撤銷退回</span>" : isReturn ? "<span class=\"stockout-returned-badge\">↩️ 已退回</span>" : reverted ? "<span class=\"stockout-returned-badge revoked\">已撤銷</span>" : "";
 	const quantityClass = returnReverted ? "is-revoked" : isReturn ? "qty-pos" : "qty-neg";
-	return `<tr class="stockout-record-row ${esc(rowClass)}"><td>${photo}</td><td><div class="stockout-item-name">${esc(o.brand)} ${esc(o.item_name)}${o.item_deleted ? "<span class=\"tag-nonstock\">非庫存</span>" : ""}${returned}</div>${o.code ? `<small class="stockout-item-meta">型號 ${esc(o.code)}</small>` : ""}${o.note ? `<small class="stockout-note">📝 ${esc(o.note)}</small>` : ""}</td><td class="stockout-qty ${esc(quantityClass)}">${isReturn ? "+" : "-"}${esc(Qty.disp(o.delta, o.unit))} ${esc(o.unit)}</td><td><div class="stockout-destination">${destination}${returnLocation}</div>${!destination && !returnLocation ? "<span class=\"muted\">—</span>" : ""}</td><td><div class="stockout-actions">${renderStockoutActions(o, isViewer)}</div></td></tr>`;
+	return `<tr class="stockout-record-row ${esc(rowClass)}"><td>${photo}</td><td><div class="stockout-item-name">${esc(o.brand)} ${esc(o.item_name)}${o.item_deleted ? "<span class=\"tag-nonstock\">非庫存</span>" : ""}${returned}</div>${o.code ? `<small class="stockout-item-meta">型號 ${esc(o.code)}</small>` : ""}${o.note ? `<small class="stockout-note">📝 ${esc(o.note)}</small>` : ""}</td><td class="stockout-qty ${esc(quantityClass)}">${isReturn ? "+" : "-"}${esc(Qty.disp(Math.abs(o.delta), o.unit))} ${esc(o.unit)}</td><td><div class="stockout-destination">${destination}${returnLocation}</div>${!destination && !returnLocation ? "<span class=\"muted\">—</span>" : ""}</td><td><div class="stockout-actions">${renderStockoutActions(o, isViewer)}</div></td></tr>`;
 }
 /**
 * 以行動版卡片呈現一筆記錄，並顯示轉換後的退回庫存區名稱。
