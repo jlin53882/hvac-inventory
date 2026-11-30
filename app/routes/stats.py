@@ -62,24 +62,25 @@ def _stats_for_sites(conn, sites) -> dict:
         result[row["k"]]["total_qty"] = row["q"]
     alert_filter = "" if need_all else f" AND i.site IN ({site_in})"
     alert_rows = conn.execute(
-        "SELECT i.id, i.name, i.unit, i.low_stock, i.site, "
-        "ROUND(COALESCE(SUM(s.qty),0),3) AS qty "
+        "SELECT i.id, i.name, i.unit, i.low_stock, i.prepared_qty, i.site, "
+        "ROUND(COALESCE(SUM(s.qty),0),3) AS qty, "
+        "ROUND(COALESCE(SUM(s.qty),0) - COALESCE(i.prepared_qty,0),3) AS available "
         "FROM items i LEFT JOIN item_stocks s ON s.item_id=i.id "
         "WHERE i.is_deleted=0 AND i.is_kit=0" + alert_filter +
         " GROUP BY i.id "
-        "HAVING qty <= 0 OR (i.low_stock > 0 AND qty <= i.low_stock) "
+        "HAVING available <= 0 OR (i.low_stock > 0 AND available <= i.low_stock) "
         "ORDER BY i.name COLLATE NOCASE, i.id",
         () if need_all else specific,
     ).fetchall()
     for row in alert_rows:
         item = {"id": row["id"], "name": row["name"], "unit": row["unit"],
-                "low_stock": row["low_stock"], "qty": row["qty"]}
-        bucket = "zero_items" if row["qty"] <= 0 else "low_items"
+                "low_stock": row["low_stock"], "qty": row["qty"], "prepared_qty": row["prepared_qty"]}
+        bucket = "zero_items" if row["available"] <= 0 else "low_items"
         for site in ("all", row["site"]):
             if site in result:
                 result[site][bucket].append(dict(item))
     # KPI 與清單同源：alert_rows 為完整 dataset（無 LIMIT/分頁），計數直接取分類後集合長度；
-    # 一般 low/out 互斥且排除整組（整組走 kit shortage/insufficient）。
+    # 一般 low/out 以可用庫存（總量－待領出）判定、互斥且排除整組（整組走整組頁自己的缺貨／低庫存／缺料）。
     for stats in result.values():
         stats["low_stock"] = len(stats["low_items"])
         stats["zero_stock"] = len(stats["zero_items"])

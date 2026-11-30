@@ -14,6 +14,7 @@ import { closeModalForce, esc, hasPerm, openModal, toast } from '../../core/util
 import { renderPrepared, repaintPrepared } from '../prepared/page.js';
 import { renderStockOuts } from './page.js';
 import { stockoutState } from './state.js';
+import { getKitComponentState } from '../kits/status.js';
 
 // ========== 出庫 ==========
 export function openOutModal(id, ev) {
@@ -580,7 +581,7 @@ export function openKitPrepareModal(kitId, kitName) {
     const photo = c.has_photo
       ? '<img src="' + photoSrc(c.item_id, 'thumbnail') + '" alt="" class="kit-prepare-thumb" loading="lazy" data-action="photo-lightbox" data-id="' + c.item_id + '" title="點擊看大圖">'
       : '<div class="kit-prepare-thumb kit-prepare-thumb--empty">📷</div>';
-    const stockOk = (c.stock || 0) >= c.need_qty;
+    const stockOk = getKitComponentState(c) === 'normal';
     listHtml += '<div class="kit-prepare-row">' +
       photo +
       '<div class="kit-prepare-info">' +
@@ -589,7 +590,7 @@ export function openKitPrepareModal(kitId, kitName) {
       '</div>' +
       '<div class="kit-prepare-qty">' +
         '<div>需要 ' + c.need_qty + ' ' + esc(c.unit || '個') + '</div>' +
-        '<div class="kit-prepare-stock' + (stockOk ? '' : ' is-short') + '">庫存 ' + (c.stock || 0) + '</div>' +
+        '<div class="kit-prepare-stock' + (stockOk ? '' : ' is-short') + '">庫存 ' + (c.stock || 0) + (c.prepared_qty > 0 ? '（待領出 ' + c.prepared_qty + '）' : '') + '</div>' +
       '</div>' +
     '</div>';
   });

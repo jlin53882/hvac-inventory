@@ -2059,6 +2059,7 @@ function renderSharedProductStatusItem(item, options) {
 	const editAction = config.editable && Number.isInteger(itemId) && hasPerm("item-mgmt") ? `<button type="button" class="btn btn--secondary btn--sm inventory-status-edit" data-action="inventory-status-edit" data-id="${itemId}">編輯</button>` : "";
 	const locations = statusListLocations(item).join("、");
 	const threshold = !isOut && item.low_stock > 0 ? `<span class="inventory-status-meta">警示值 ${esc(statusListFormatQuantity(item.low_stock, item.unit))}</span>` : "";
+	const preparedHTML = status.prepared > 0 ? `<span class="inventory-status-meta">待領出 ${esc(statusListFormatQuantity(status.prepared, item.unit))}</span>` : "";
 	return `<article class="inventory-status-item status-list-mobile-row ${esc(isOut ? "is-out" : "is-low")}">
     <div class="inventory-status-thumb">${buildThumb(item.id, item.has_photo, item.name, "📦", item.thumbnail_url)}</div>
     <div class="inventory-status-info">
@@ -2070,6 +2071,7 @@ function renderSharedProductStatusItem(item, options) {
     <div class="inventory-status-values">
       <span class="inventory-status-badge ${esc(badgeClass)}">${esc(badgeText)}</span>
       <strong>${esc(statusListFormatQuantity(status.qty, item.unit))} <small>${esc(item.unit || "")}</small></strong>
+      ${preparedHTML}
       ${threshold}
     </div>
     ${editAction}
@@ -2607,12 +2609,19 @@ function getInventoryDisplayQty(item) {
 	return Math.round((Number(item.qty || 0) + Number(delta)) * 1e3) / 1e3;
 }
 function getInventoryStatusForQty(item, qty) {
-	const normalizedQty = Math.round(Number(qty || 0) * 1e3) / 1e3;
-	const isOutOfStock = !item.is_kit && normalizedQty <= 0;
+	const round = function(value) {
+		return Math.round(Number(value || 0) * 1e3) / 1e3;
+	};
+	const normalizedQty = round(qty);
+	const prepared = round(item.prepared_qty);
+	const available = round(normalizedQty - prepared);
+	const isOutOfStock = !item.is_kit && available <= 0;
 	return {
 		qty: normalizedQty,
+		prepared,
+		available,
 		isOutOfStock,
-		isLowStock: !isOutOfStock && item.low_stock > 0 && normalizedQty <= item.low_stock
+		isLowStock: !isOutOfStock && item.low_stock > 0 && available <= item.low_stock
 	};
 }
 function getInventoryStatus(item) {
@@ -2696,7 +2705,7 @@ function renderInventoryDashboard(list, aggregateStats) {
     </button>
     <button type="button" class="inventory-kpi-card ui-kpi-card ui-kpi-card--red inventory-kpi-out" data-action="inventory-status-list" data-type="out" aria-label="查看缺貨商品">
       <span class="inventory-kpi-icon ui-kpi-icon" aria-hidden="true">⛔</span>
-      <div class="ui-kpi-body"><div class="inventory-kpi-label ui-kpi-label">缺貨</div><div class="inventory-kpi-number ui-kpi-value">${esc(String(zeroCount))}</div><span class="ui-kpi-meta">數量為 0 · <span class="inventory-kpi-action">查看清單</span></span></div>
+      <div class="ui-kpi-body"><div class="inventory-kpi-label ui-kpi-label">缺貨</div><div class="inventory-kpi-number ui-kpi-value">${esc(String(zeroCount))}</div><span class="ui-kpi-meta">可用為 0 · <span class="inventory-kpi-action">查看清單</span></span></div>
     </button>
   </section>`;
 }
@@ -2706,7 +2715,7 @@ function getInventoryStatusItems(type) {
 	const aggregateStats = getInventoryMeta().stats;
 	const dashboard = getInventoryDashboardStats(pageItems, aggregateStats);
 	return (isLow ? dashboard.lowItems : dashboard.zeroItems).slice().sort(function(a, b) {
-		return getInventoryStatus(a).qty - getInventoryStatus(b).qty;
+		return getInventoryStatus(a).available - getInventoryStatus(b).available;
 	});
 }
 function getInventoryFilterStateKey() {
@@ -2768,7 +2777,7 @@ function renderInventoryStatusModal(type, items) {
 	const isLow = type === "low";
 	setSharedStatusListContext({
 		title: isLow ? "⚠ 低庫存商品" : "⛔ 缺貨商品",
-		intro: isLow ? "庫存數量已低於或等於目前警示值。" : "目前庫存為 0 或以下的單一庫存品項。",
+		intro: isLow ? "可用庫存（庫存－待領出）已低於或等於目前警示值。" : "可用庫存（庫存－待領出）為 0 或以下的單一庫存品項。",
 		headerClass: isLow ? "is-low" : "is-out",
 		items,
 		emptyText: isLow ? "目前沒有低庫存商品" : "目前沒有缺貨商品",
@@ -2807,7 +2816,7 @@ async function showInventoryStatusList(type) {
 			const loaded = await loadInventoryAlertItems(type, requestId);
 			if (!loaded || !isInventoryStatusRequestCurrent(requestId, modal, type)) return;
 			items = loaded.sort(function(a, b) {
-				return getInventoryStatus(a).qty - getInventoryStatus(b).qty;
+				return getInventoryStatus(a).available - getInventoryStatus(b).available;
 			});
 		} catch (e) {
 			if (!isInventoryStatusRequestCurrent(requestId, modal, type)) return;
@@ -2895,7 +2904,7 @@ async function renderStocktake() {
     <div class="stocktake-kpi-card ui-kpi-card ui-kpi-card--blue"><div class="stocktake-kpi-icon ui-kpi-icon">📦</div><div class="ui-kpi-body"><div class="stocktake-kpi-label ui-kpi-label">品項總數</div><div class="stocktake-kpi-number ui-kpi-value">${esc(String(getAllItems().length))}</div><span class="ui-kpi-meta">目前庫存品項</span></div></div>
     <div class="stocktake-kpi-card ui-kpi-card ui-kpi-card--purple"><div class="stocktake-kpi-icon ui-kpi-icon">🗄️</div><div class="ui-kpi-body"><div class="stocktake-kpi-label ui-kpi-label">庫存總數(件)</div><div class="stocktake-kpi-number ui-kpi-value">${totalQtyStr}</div><span class="ui-kpi-meta">全部品項合計</span></div></div>
     <button type="button" class="stocktake-kpi-card ui-kpi-card ui-kpi-card--amber clickable warn" data-action="stocktake-list" data-type="low" aria-label="查看低庫存品項"><div class="stocktake-kpi-icon ui-kpi-icon">⚠</div><div class="ui-kpi-body"><div class="stocktake-kpi-label ui-kpi-label">低庫存</div><div class="stocktake-kpi-number ui-kpi-value">${esc(String(low))}</div><span class="ui-kpi-meta">低於警示值 · 查看清單</span></div></button>
-    <button type="button" class="stocktake-kpi-card ui-kpi-card ui-kpi-card--red clickable danger" data-action="stocktake-list" data-type="zero" aria-label="查看缺貨品項"><div class="stocktake-kpi-icon ui-kpi-icon">⛔</div><div class="ui-kpi-body"><div class="stocktake-kpi-label ui-kpi-label">缺貨</div><div class="stocktake-kpi-number ui-kpi-value">${esc(String(zero))}</div><span class="ui-kpi-meta">數量為 0 · 查看清單</span></div></button>
+    <button type="button" class="stocktake-kpi-card ui-kpi-card ui-kpi-card--red clickable danger" data-action="stocktake-list" data-type="zero" aria-label="查看缺貨品項"><div class="stocktake-kpi-icon ui-kpi-icon">⛔</div><div class="ui-kpi-body"><div class="stocktake-kpi-label ui-kpi-label">缺貨</div><div class="stocktake-kpi-number ui-kpi-value">${esc(String(zero))}</div><span class="ui-kpi-meta">可用為 0 · 查看清單</span></div></button>
   </section>`;
 	if (takeDates.length) {
 		const last = takeDates[0];
@@ -3017,11 +3026,11 @@ function showStocktakeList(type) {
 		const status = getInventoryStatus(item);
 		return isLow ? status.isLowStock : status.isOutOfStock;
 	}).sort(function(a, b) {
-		return getInventoryStatus(a).qty - getInventoryStatus(b).qty;
+		return getInventoryStatus(a).available - getInventoryStatus(b).available;
 	});
 	openSharedStatusListModal({
 		title: isLow ? "⚠ 低庫存商品" : "⛔ 缺貨商品",
-		intro: isLow ? "庫存數量已低於或等於目前警示值。" : "目前庫存為 0 或以下的單一庫存品項。",
+		intro: isLow ? "可用庫存（庫存－待領出）已低於或等於目前警示值。" : "可用庫存（庫存－待領出）為 0 或以下的單一庫存品項。",
 		headerClass: isLow ? "is-low" : "is-out",
 		items,
 		emptyText: isLow ? "目前沒有低庫存商品" : "目前沒有缺貨商品",
@@ -7612,73 +7621,174 @@ var initWorkProgressActions = delegate$4.init;
 //#endregion
 //#region static/js/features/kits/status.js
 var status_exports = /* @__PURE__ */ __exportAll({
+	getKitComponentState: () => getKitComponentState,
 	getKitStatus: () => getKitStatus,
+	getKitStockStatus: () => getKitStockStatus,
+	isKitInAlert: () => isKitInAlert,
+	kitLocationEntries: () => kitLocationEntries,
 	showKitStatusList: () => showKitStatusList
 });
+function getKitComponentState(component) {
+	const need = Number(component.need_qty || 0);
+	const available = Math.round((Number(component.stock || 0) - Number(component.prepared_qty || 0)) * 1e3) / 1e3;
+	if (need > 0 && available <= 0) return "shortage";
+	return available < need - 1e-9 ? "insufficient" : "normal";
+}
 function getKitStatus(kit) {
-	const components = Array.isArray(kit.components) ? kit.components : [];
-	const hasShortage = components.some(function(c) {
-		return Number(c.need_qty || 0) > 0 && Number(c.stock || 0) <= 0;
-	});
-	const hasInsufficient = !hasShortage && components.some(function(c) {
-		return Number(c.stock || 0) < Number(c.need_qty || 0) - 1e-9;
-	});
+	const states = (Array.isArray(kit.components) ? kit.components : []).map(getKitComponentState);
+	const hasShortage = states.includes("shortage");
+	const hasInsufficient = !hasShortage && states.includes("insufficient");
 	return {
 		status: hasShortage ? "shortage" : hasInsufficient ? "insufficient" : "normal",
 		canAssemble: !hasShortage && !hasInsufficient
 	};
 }
-function renderKitStatusItem(kit, type) {
-	const stock = Number(kit.stock_qty || 0);
-	const source = Array.isArray(getAllItems()) ? getAllItems().find(function(item) {
-		return Number(item.id) === Number(kit.item_id);
-	}) || {} : {};
-	const location = kit.location || source.location || source.stocks && source.stocks[0] && source.stocks[0].location || "未標示";
-	const isShortage = type === "shortage";
-	const statusLabel = isShortage ? "缺料" : "庫存不足";
-	const statusClass = isShortage ? "status-out" : "status-low";
-	const missingLabel = isShortage ? "缺料" : "不足";
-	const missing = (kit.components || []).filter(function(c) {
-		return Number(c.need_qty || 0) > 0 && Number(c.stock || 0) < Number(c.need_qty || 0);
+function getKitStockStatus(kit) {
+	const round = function(value) {
+		return Math.round(Number(value || 0) * 1e3) / 1e3;
+	};
+	const available = round(Number(kit.stock_qty || 0) - Number(kit.prepared_qty || 0));
+	const lowStock = round(kit.low_stock);
+	if (available < 0) return "invalid";
+	if (available === 0) return "out";
+	if (lowStock > 0 && available <= lowStock) return "low";
+	return "normal";
+}
+function isKitInAlert(kit, type) {
+	if (type === "shortage") return getKitStatus(kit).status !== "normal";
+	const stockStatus = getKitStockStatus(kit);
+	if (type === "out") return stockStatus === "out" || stockStatus === "invalid";
+	return stockStatus === type;
+}
+/**
+* Collect Kit card locations with their notes, one entry per "櫃子 | 位置".
+* Actual item_stocks positions come first; suggested storage rows saved in the Kit
+* editor (kit_locations) follow. Same location → merged, notes de-duplicated.
+* Blank-location stock rows are skipped (their note mirrors kits.note).
+* Pure function for runtime tests.
+* @param {Object} k Kit response with stock_positions and locations.
+* @returns {Array<{label: string, notes: string[]}>} Unescaped entries.
+*/
+function kitLocationEntries(k) {
+	const entries = [];
+	const add = (label, note) => {
+		if (!label) return;
+		let entry = entries.find((e) => e.label === label);
+		if (!entry) {
+			entry = {
+				label,
+				notes: []
+			};
+			entries.push(entry);
+		}
+		if (note && !entry.notes.includes(note)) entry.notes.push(note);
+	};
+	(Array.isArray(k && k.stock_positions) ? k.stock_positions : []).forEach((position) => {
+		add(String(position.location || "").trim(), String(position.note || "").trim());
 	});
-	const missingHTML = missing.length ? `<div class="kit-status-missing">${esc(missingLabel)} ${missing.length} 項：${missing.map(function(c) {
+	(Array.isArray(k && k.locations) ? k.locations : []).forEach((loc) => {
+		const cabinet = String(loc.cabinet || "").trim();
+		const position = String(loc.position || "").trim();
+		add(cabinet && position ? `${cabinet} | ${position}` : cabinet || position, String(loc.note || "").trim());
+	});
+	return entries;
+}
+var KIT_ALERT_LISTS = {
+	out: {
+		title: "⛔ 缺貨的整組",
+		intro: "整組可用庫存（庫存－待領出）為 0 或以下。",
+		headerClass: "is-out",
+		infoLabel: "整組 / 型號",
+		emptyText: "✅ 目前沒有缺貨的整組"
+	},
+	low: {
+		title: "⚠ 低庫存的整組",
+		intro: "整組可用庫存（庫存－待領出）已低於或等於警示值。",
+		headerClass: "is-low",
+		infoLabel: "整組 / 型號",
+		emptyText: "✅ 目前沒有低庫存的整組"
+	},
+	shortage: {
+		title: "🧩 缺料的整組",
+		intro: "以下整組有組成材料的可用庫存（庫存－待領出）為 0，或不夠再組 1 組。",
+		headerClass: "is-out",
+		infoLabel: "整組 / 缺料材料",
+		emptyText: "✅ 目前沒有缺料的整組"
+	}
+};
+function kitAlertBadge(kit, type) {
+	if (type === "low") return {
+		label: "低庫存",
+		tone: "status-low"
+	};
+	if (type === "out") return {
+		label: getKitStockStatus(kit) === "invalid" ? "資料異常" : "缺貨",
+		tone: "status-out"
+	};
+	return getKitStatus(kit).status === "shortage" ? {
+		label: "缺料",
+		tone: "status-out"
+	} : {
+		label: "材料不足",
+		tone: "status-low"
+	};
+}
+function renderKitMissingMaterials(kit) {
+	const missing = (kit.components || []).filter(function(c) {
+		return getKitComponentState(c) !== "normal";
+	});
+	if (!missing.length) return "";
+	const label = getKitStatus(kit).status === "shortage" ? "缺料" : "不足";
+	return `<div class="kit-status-missing">${esc(label)} ${missing.length} 項：${missing.map(function(c) {
 		return `<span>${esc(c.name || "未命名材料")}</span>`;
-	}).join("")}</div>` : "";
+	}).join("")}</div>`;
+}
+function renderKitStatusItem(kit, type) {
+	const badge = kitAlertBadge(kit, type);
+	const prepared = Number(kit.prepared_qty || 0);
+	const preparedHTML = prepared > 0 ? `<span class="inventory-status-meta">待領出 ${esc(statusListFormatQuantity(prepared, "組"))}</span>` : "";
+	const thresholdHTML = type === "low" ? `<span class="inventory-status-meta">警示值 ${esc(statusListFormatQuantity(kit.low_stock, "組"))}</span>` : "";
 	const editAction = hasPerm("kit-mgmt") && Number.isInteger(Number(kit.id)) ? `<button type="button" class="btn btn--secondary btn--sm inventory-status-edit" data-action="kits-edit-from-status" data-id="${esc(String(Number(kit.id)))}">編輯</button>` : "";
-	return `<article class="inventory-status-item status-list-mobile-row kit-status-item ${esc(statusClass)}">
+	return `<article class="inventory-status-item status-list-mobile-row kit-status-item ${esc(badge.tone)}">
     <div class="inventory-status-thumb">${buildThumb(kit.item_id, !!kit.has_photo, kit.name, "🔧", kit.thumbnail_url)}</div>
     <div class="inventory-status-info">
       <div class="inventory-status-name">${esc(kit.name || "未命名整組")}</div>
-      <div class="inventory-status-sub">${esc(source.brand || kit.brand || "整組")}${esc(kit.code ? " · 型號 " + kit.code : "")}</div>
-      ${missingHTML}
+      <div class="inventory-status-sub">${esc(kit.brand || "整組")}${esc(kit.code ? " · 型號 " + kit.code : "")}</div>
+      ${type === "shortage" ? renderKitMissingMaterials(kit) : ""}
     </div>
-    <div class="inventory-status-location status-list-location-cell">📍 ${esc(location)}</div>
+    <div class="inventory-status-location status-list-location-cell">📍 ${esc(statusListLocations(kit).join("、"))}</div>
     <div class="inventory-status-values">
-      <span class="inventory-status-badge ${esc(statusClass)}">${esc(statusLabel)}</span>
-      <strong>${esc(statusListFormatQuantity(stock, "組"))} <small>組</small></strong>
+      <span class="inventory-status-badge ${esc(badge.tone)}">${esc(badge.label)}</span>
+      <strong>${esc(statusListFormatQuantity(kit.stock_qty, "組"))} <small>組</small></strong>
+      ${preparedHTML}
+      ${thresholdHTML}
     </div>
     ${editAction}
   </article>`;
 }
 function showKitStatusList(type) {
-	const validType = type === "shortage" ? "shortage" : "insufficient";
-	const items = getCurrentKitItems().filter(function(k) {
-		return getKitStatus(k).status === validType;
+	const list = KIT_ALERT_LISTS[type];
+	if (!list) return;
+	const items = getCurrentKitItems().filter(function(kit) {
+		return isKitInAlert(kit, type);
+	}).map(function(kit) {
+		return Object.assign({}, kit, { stocks: kitLocationEntries(kit).map(function(e) {
+			return { location: e.label };
+		}) });
 	});
-	const isShortage = validType === "shortage";
 	openSharedStatusListModal({
-		title: isShortage ? "⛔ 缺料的整組" : "⚠ 庫存不足的整組",
-		intro: isShortage ? "以下整組因必要材料不足，目前無法正常組成。" : "目前仍有庫存，但庫存數量低於需求條件。",
-		headerClass: isShortage ? "is-out" : "is-low",
+		title: list.title,
+		intro: list.intro,
+		headerClass: list.headerClass,
 		columnLabels: [
 			"照片",
-			"整組 / 缺料材料",
+			list.infoLabel,
 			"位置",
 			"庫存 / 狀態",
 			"操作"
 		],
 		items,
-		emptyText: isShortage ? "✅ 目前沒有缺料的整組" : "✅ 目前沒有庫存不足的整組",
+		emptyText: list.emptyText,
 		emptyIntro: "目前整組庫存均符合條件。",
 		searchPlaceholder: "搜尋整組名稱、材料或型號…",
 		getSearchText: function(kit) {
@@ -7697,7 +7807,7 @@ function showKitStatusList(type) {
 			].join(" ");
 		},
 		renderItem: function(kit) {
-			return renderKitStatusItem(kit, validType);
+			return renderKitStatusItem(kit, type);
 		}
 	});
 }
@@ -7790,7 +7900,7 @@ function getNotificationSummary() {
 				label: "缺貨商品",
 				count: counts.out,
 				unit: "項",
-				description: "目前有 " + counts.out + " 個品項庫存為 0"
+				description: "目前有 " + counts.out + " 個品項可用庫存為 0"
 			});
 			if (counts.low > 0) categories.push({
 				kind: "low",
@@ -7806,12 +7916,32 @@ function getNotificationSummary() {
 		const kits = Array.isArray(getCurrentKitItems()) ? getCurrentKitItems() : [];
 		if (getFullItemsLoadedSite() !== appState.currentSite && !kits.length) loading = true;
 		else {
-			const shortage = kits.filter(function(kit) {
-				return getKitStatus(kit).status === "shortage";
-			}).length;
-			const insufficient = kits.filter(function(kit) {
-				return getKitStatus(kit).status === "insufficient";
-			}).length;
+			const countOf = function(type) {
+				return kits.filter(function(kit) {
+					return isKitInAlert(kit, type);
+				}).length;
+			};
+			const out = countOf("out");
+			const low = countOf("low");
+			const shortage = countOf("shortage");
+			if (out > 0) categories.push({
+				kind: "kit-out",
+				tone: "out",
+				icon: "⛔",
+				label: "整組缺貨",
+				count: out,
+				unit: "組",
+				description: "有 " + out + " 組整組可用庫存為 0"
+			});
+			if (low > 0) categories.push({
+				kind: "kit-low",
+				tone: "low",
+				icon: "⚠",
+				label: "整組低庫存",
+				count: low,
+				unit: "組",
+				description: "有 " + low + " 組低於或等於警示值"
+			});
 			if (shortage > 0) categories.push({
 				kind: "shortage",
 				tone: "kit",
@@ -7819,16 +7949,7 @@ function getNotificationSummary() {
 				label: "整組缺料",
 				count: shortage,
 				unit: "組",
-				description: "有 " + shortage + " 組設備因材料不足無法完整組裝"
-			});
-			if (insufficient > 0) categories.push({
-				kind: "insufficient",
-				tone: "kit-secondary",
-				icon: "🟠",
-				label: "整組庫存不足",
-				count: insufficient,
-				unit: "組",
-				description: "有 " + insufficient + " 組設備的材料庫存不足"
+				description: "有 " + shortage + " 組設備因材料不足無法再組裝"
 			});
 		}
 	}
@@ -7895,8 +8016,9 @@ function openNotificationDetail(kind) {
 	} else if (kind === "low") {
 		if (appState.currentTab === "stocktake") showStocktakeList("low");
 		else showInventoryStatusList("low");
-	} else if (kind === "shortage") showKitStatusList("shortage");
-	else if (kind === "insufficient") showKitStatusList("insufficient");
+	} else if (kind === "kit-out") showKitStatusList("out");
+	else if (kind === "kit-low") showKitStatusList("low");
+	else if (kind === "shortage") showKitStatusList("shortage");
 	else if (kind === "reminder") navigateToTab("stocktake");
 }
 function closeNotif() {
@@ -8960,10 +9082,9 @@ function formatKitNumber(value) {
 	return (Math.round(n * 1e3) / 1e3).toLocaleString("en-US");
 }
 function getKitDashboardStats(kits) {
+	const list = kits || [];
 	const materialIds = /* @__PURE__ */ new Set();
-	let shortageCount = 0;
-	let insufficientCount = 0;
-	(kits || []).forEach(function(kit) {
+	list.forEach(function(kit) {
 		(kit.components || []).forEach(function(component) {
 			const key = component.item_id !== void 0 && component.item_id !== null ? String(component.item_id) : [
 				component.brand,
@@ -8972,15 +9093,18 @@ function getKitDashboardStats(kits) {
 			].join("|");
 			materialIds.add(key);
 		});
-		const status = getKitStatus(kit).status;
-		if (status === "shortage") shortageCount += 1;
-		else if (status === "insufficient") insufficientCount += 1;
 	});
+	const countOf = function(type) {
+		return list.filter(function(kit) {
+			return isKitInAlert(kit, type);
+		}).length;
+	};
 	return {
-		kitCount: (kits || []).length,
+		kitCount: list.length,
 		materialCount: materialIds.size,
-		insufficientCount,
-		shortageCount
+		outCount: countOf("out"),
+		lowCount: countOf("low"),
+		shortageCount: countOf("shortage")
 	};
 }
 function renderKitPageHeader(isViewer) {
@@ -8994,39 +9118,42 @@ function renderKitPageHeader(isViewer) {
 }
 function renderKitDashboard(stats) {
 	return `<section class="kit-kpi-grid ui-kpi-grid" aria-label="整組庫存統計">${[
-		[
-			"📦",
-			stats.kitCount,
-			"整組總數",
-			""
-		],
-		[
-			"🧩",
-			stats.materialCount,
-			"組成材料",
-			""
-		],
-		[
-			"⚠️",
-			stats.insufficientCount,
-			"庫存不足(個)",
-			"is-warning",
-			"insufficient"
-		],
-		[
-			"⛔",
-			stats.shortageCount,
-			"缺料(個)",
-			"is-danger",
-			"shortage"
-		]
-	].map(function(card) {
-		const clickable = !!card[4];
-		const attrs = clickable ? ` role="button" tabindex="0" aria-label="查看${esc(card[2])}清單" data-action="kits-status-list" data-type="${card[4]}"` : "";
-		const tone = card[4] === "insufficient" ? "amber" : card[4] === "shortage" ? "red" : card[0] === "🧩" ? "purple" : "blue";
-		const meta = card[4] === "insufficient" ? "庫存不足 · 查看清單" : card[4] === "shortage" ? "缺料 · 查看清單" : card[0] === "🧩" ? "不重複材料" : "目前篩選結果";
-		return `<div class="kit-kpi-card ui-kpi-card ui-kpi-card--${esc(tone)} ${esc(card[3])}${clickable ? " is-clickable" : ""}"${attrs}><span class="kit-kpi-icon ui-kpi-icon" aria-hidden="true">${esc(card[0])}</span><div class="ui-kpi-body"><div class="kit-kpi-label ui-kpi-label">${esc(card[2])}</div><div class="kit-kpi-number ui-kpi-value">${esc(formatKitNumber(card[1]))}</div><span class="ui-kpi-meta">${esc(meta)}</span></div>${clickable ? "<span class=\"kit-kpi-arrow\" aria-hidden=\"true\">›</span>" : ""}</div>`;
-	}).join("")}</section>`;
+		{
+			icon: "📦",
+			value: stats.kitCount,
+			label: "整組總數",
+			tone: "blue",
+			meta: `組成材料 ${stats.materialCount} 種`
+		},
+		{
+			icon: "⛔",
+			value: stats.outCount,
+			label: "缺貨(組)",
+			tone: "red",
+			meta: "可用 0",
+			type: "out"
+		},
+		{
+			icon: "⚠️",
+			value: stats.lowCount,
+			label: "低庫存(組)",
+			tone: "amber",
+			meta: "達警示值",
+			type: "low"
+		},
+		{
+			icon: "🧩",
+			value: stats.shortageCount,
+			label: "缺料(組)",
+			tone: "red",
+			meta: "材料不夠",
+			type: "shortage"
+		}
+	].map(renderKitKpiCard).join("")}</section>`;
+}
+function renderKitKpiCard(card) {
+	const attrs = card.type ? ` role="button" tabindex="0" aria-label="查看${esc(card.label)}清單" data-action="kits-status-list" data-type="${esc(card.type)}"` : "";
+	return `<div class="kit-kpi-card ui-kpi-card ui-kpi-card--${esc(card.tone)}${card.type ? " is-clickable" : ""}"${attrs}><span class="kit-kpi-icon ui-kpi-icon" aria-hidden="true">${esc(card.icon)}</span><div class="ui-kpi-body"><div class="kit-kpi-label ui-kpi-label">${esc(card.label)}</div><div class="kit-kpi-number ui-kpi-value">${esc(formatKitNumber(card.value))}</div><span class="ui-kpi-meta">${esc(card.meta)}</span></div>${card.type ? "<span class=\"kit-kpi-arrow\" aria-hidden=\"true\">›</span>" : ""}</div>`;
 }
 function renderKitToolbar(count) {
 	const search = document.getElementById("search-input");
@@ -9034,9 +9161,27 @@ function renderKitToolbar(count) {
 	const searchText = query ? `目前搜尋：${query}` : "使用上方搜尋框搜尋整組、材料、型號";
 	return `<div class="kit-toolbar"><span class="kit-toolbar-count">共 ${esc(formatKitNumber(count))} 組</span><span class="kit-toolbar-search">🔍 <b>${esc(searchText)}</b></span><button class="btn btn--export btn--md btn-export" data-action="kits-export">📊 匯出報表</button></div>`;
 }
+var KIT_STOCK_BADGES = {
+	invalid: {
+		label: "資料異常",
+		tone: "is-shortage"
+	},
+	out: {
+		label: "缺貨",
+		tone: "is-shortage"
+	},
+	low: {
+		label: "低庫存",
+		tone: "is-insufficient"
+	}
+};
+function renderKitStockStatusBadge(stockStatus) {
+	const badge = KIT_STOCK_BADGES[stockStatus];
+	return badge ? `<span class="kit-status-badge ${esc(badge.tone)}">${esc(badge.label)}</span>` : "";
+}
 function renderKitStatusBadge(status) {
 	if (status === "shortage") return "<span class=\"kit-status-badge is-shortage\">缺料</span>";
-	if (status === "insufficient") return "<span class=\"kit-status-badge is-insufficient\">庫存不足</span>";
+	if (status === "insufficient") return "<span class=\"kit-status-badge is-insufficient\">材料不足</span>";
 	return "";
 }
 function renderKitActionButtons(k, isViewer, isM, status) {
@@ -9055,8 +9200,10 @@ function renderKitActionButtons(k, isViewer, isM, status) {
 function renderKitComponentRow(c) {
 	const stock = Number(c.stock || 0);
 	const need = Number(c.need_qty || 0);
-	const state = stock <= 0 && need > 0 ? "shortage" : stock < need - 1e-9 ? "insufficient" : "normal";
-	const stateLabel = state === "shortage" ? "缺料" : state === "insufficient" ? "庫存不足" : "正常";
+	const state = getKitComponentState(c);
+	const prepared = Number(c.prepared_qty || 0);
+	const preparedHTML = prepared > 0 ? `<small class="kit-component-prepared">待領出 ${esc(Qty.format(prepared, Qty.unitTypeOf(c.unit)))}</small>` : "";
+	const stateLabel = state === "shortage" ? "缺料" : state === "insufficient" ? "材料不足" : "正常";
 	const stateClass = `kit-component-status is-${state}`;
 	return `<tr>
     <td class="kit-component-photo"><span class="cphoto">${c.has_photo ? `<img src="${photoSrc(c.item_id, "thumbnail")}" alt="" data-action="photo-lightbox" data-id="${c.item_id}" title="點擊看大圖">` : "<span class=\"cphoto-empty\">📷</span>"}</span></td>
@@ -9064,42 +9211,9 @@ function renderKitComponentRow(c) {
       <span class="kit-component-name">${esc(c.brand || "")} ${esc(c.name || "")}</span>${c.code ? `<span class="kit-component-model">型號 ${esc(c.code)}</span>` : ""}
     </div></td>
     <td class="kit-component-qty">${esc(Qty.format(need, Qty.unitTypeOf(c.unit)))} ${esc(c.unit || "")}</td>
-    <td class="kit-component-qty">${esc(Qty.format(stock, Qty.unitTypeOf(c.unit)))} ${esc(c.unit || "")}</td>
+    <td class="kit-component-qty">${esc(Qty.format(stock, Qty.unitTypeOf(c.unit)))} ${esc(c.unit || "")}${preparedHTML}</td>
     <td><span class="${esc(stateClass)}">${esc(stateLabel)}</span></td>
   </tr>`;
-}
-/**
-* Collect Kit card locations with their notes, one entry per "櫃子 | 位置".
-* Actual item_stocks positions come first; suggested storage rows saved in the Kit
-* editor (kit_locations) follow. Same location → merged, notes de-duplicated.
-* Blank-location stock rows are skipped (their note mirrors kits.note).
-* Pure function for runtime tests.
-* @param {Object} k Kit response with stock_positions and locations.
-* @returns {Array<{label: string, notes: string[]}>} Unescaped entries.
-*/
-function kitLocationEntries(k) {
-	const entries = [];
-	const add = (label, note) => {
-		if (!label) return;
-		let entry = entries.find((e) => e.label === label);
-		if (!entry) {
-			entry = {
-				label,
-				notes: []
-			};
-			entries.push(entry);
-		}
-		if (note && !entry.notes.includes(note)) entry.notes.push(note);
-	};
-	(Array.isArray(k && k.stock_positions) ? k.stock_positions : []).forEach((position) => {
-		add(String(position.location || "").trim(), String(position.note || "").trim());
-	});
-	(Array.isArray(k && k.locations) ? k.locations : []).forEach((loc) => {
-		const cabinet = String(loc.cabinet || "").trim();
-		const position = String(loc.position || "").trim();
-		add(cabinet && position ? `${cabinet} | ${position}` : cabinet || position, String(loc.note || "").trim());
-	});
-	return entries;
 }
 /**
 * Render the Kit card location list: one row per location, note beside it.
@@ -9131,6 +9245,7 @@ function renderKitCard(k, isViewer, isM) {
         <div class="kit-meta">
           ${k.code ? `<span class="kit-code">型號 ${esc(k.code)}</span>` : ""}
           <span class="kit-stock-badge ${stockQty > 0 ? "" : "is-empty"}">庫存 ${esc(Qty.format(stockQty, "integer"))} ${esc(k.unit || "組")}</span>
+          ${renderKitStockStatusBadge(getKitStockStatus(k))}
           ${renderKitStatusBadge(status.status)}
           <span class="kit-comp-count">${components.length} 項組成材料</span>
         </div>
@@ -9277,6 +9392,62 @@ function initKitsPage() {
 			if (!inSearch || !inSearch.contains(d)) d.classList.remove("is-open");
 		});
 	});
+}
+//#endregion
+//#region static/js/features/shell/version-check.js
+var version_check_exports = /* @__PURE__ */ __exportAll({
+	checkAppVersion: () => checkAppVersion,
+	initVersionCheck: () => initVersionCheck,
+	reloadForUpdate: () => reloadForUpdate,
+	snoozeAppUpdate: () => snoozeAppUpdate
+});
+var CHECK_INTERVAL_MS = 3e5;
+var MIN_GAP_MS = 6e4;
+var SNOOZE_MS = 36e5;
+var lastCheckedAt = 0;
+var snoozedUntil = 0;
+var outdated = false;
+function loadedVersion() {
+	const meta = document.querySelector("meta[name=\"app-version\"]");
+	const version = meta && meta.getAttribute("content") || "";
+	return version.startsWith("__") ? "" : version;
+}
+function renderUpdateBanner() {
+	const banner = document.getElementById("update-banner");
+	if (banner) banner.style.display = outdated && Date.now() >= snoozedUntil ? "flex" : "none";
+}
+async function checkAppVersion() {
+	renderUpdateBanner();
+	const current = loadedVersion();
+	const now = Date.now();
+	if (!current || document.visibilityState !== "visible" || now - lastCheckedAt < MIN_GAP_MS) return;
+	lastCheckedAt = now;
+	try {
+		const body = await apiFetch("/api/version", { cache: "no-store" });
+		outdated = !!(body && body.version && body.version !== current);
+	} catch (e) {
+		return;
+	}
+	renderUpdateBanner();
+}
+function snoozeAppUpdate() {
+	snoozedUntil = Date.now() + SNOOZE_MS;
+	renderUpdateBanner();
+}
+function reloadForUpdate() {
+	const guardedByBrowser = Object.keys(pending).length > 0 || wprHasUnsavedChanges();
+	const typed = Object.values(stocktakeState.stocktakeValues).some(function(v) {
+		return String(v ?? "").trim() !== "";
+	});
+	if (!guardedByBrowser && (typed || !!document.querySelector("[data-role=\"modal\"].is-open")) && !confirm("⚠️ 有尚未儲存的輸入，重新整理後會消失。確定要重新整理嗎？")) return;
+	window.location.reload();
+}
+function initVersionCheck() {
+	document.addEventListener("visibilitychange", checkAppVersion);
+	document.addEventListener("click", function(e) {
+		if (e.target.closest && e.target.closest("[data-action=\"app-tab\"]")) checkAppVersion();
+	});
+	setInterval(checkAppVersion, CHECK_INTERVAL_MS);
 }
 //#endregion
 //#region static/js/features/calendar/page.js
@@ -10201,7 +10372,8 @@ function renderInventoryTable(list, isViewer, canStockout) {
 			h += "<td class=\"col-qty " + (isZero ? "is-out" : isLow ? "is-low" : "is-ok") + "\">" + displayStr + "</td>";
 			h += "<td>" + esc(i.unit) + "</td>";
 			h += "<td class=\"col-loc\">" + locStr + "</td>";
-			h += "<td class=\"col-status\">" + statusHTML + "</td>";
+			const preparedHTML = status.prepared > 0 ? "<br><span class=\"m-tag green\">待領出 " + esc(Qty.format(status.prepared, Qty.unitTypeOf(i.unit))) + "</span>" : "";
+			h += "<td class=\"col-status\">" + statusHTML + preparedHTML + "</td>";
 			h += "<td class=\"col-actions\">";
 			h += buildInventoryStockoutActions(i, canStockout, false);
 			h += buildInventoryItemActionMenu(i.id, isViewer);
@@ -12647,8 +12819,8 @@ function openKitPrepareModal(kitId, kitName) {
 	let listHtml = "";
 	comps.forEach((c) => {
 		const photo = c.has_photo ? "<img src=\"" + photoSrc(c.item_id, "thumbnail") + "\" alt=\"\" class=\"kit-prepare-thumb\" loading=\"lazy\" data-action=\"photo-lightbox\" data-id=\"" + c.item_id + "\" title=\"點擊看大圖\">" : "<div class=\"kit-prepare-thumb kit-prepare-thumb--empty\">📷</div>";
-		const stockOk = (c.stock || 0) >= c.need_qty;
-		listHtml += "<div class=\"kit-prepare-row\">" + photo + "<div class=\"kit-prepare-info\"><div class=\"kit-prepare-name\">" + esc(c.brand || "") + " " + esc(c.name) + "</div><div class=\"kit-prepare-code\">" + (c.code ? "型號：" + esc(c.code) : "") + "</div></div><div class=\"kit-prepare-qty\"><div>需要 " + c.need_qty + " " + esc(c.unit || "個") + "</div><div class=\"kit-prepare-stock" + (stockOk ? "" : " is-short") + "\">庫存 " + (c.stock || 0) + "</div></div></div>";
+		const stockOk = getKitComponentState(c) === "normal";
+		listHtml += "<div class=\"kit-prepare-row\">" + photo + "<div class=\"kit-prepare-info\"><div class=\"kit-prepare-name\">" + esc(c.brand || "") + " " + esc(c.name) + "</div><div class=\"kit-prepare-code\">" + (c.code ? "型號：" + esc(c.code) : "") + "</div></div><div class=\"kit-prepare-qty\"><div>需要 " + c.need_qty + " " + esc(c.unit || "個") + "</div><div class=\"kit-prepare-stock" + (stockOk ? "" : " is-short") + "\">庫存 " + (c.stock || 0) + (c.prepared_qty > 0 ? "（待領出 " + c.prepared_qty + "）" : "") + "</div></div></div>";
 	});
 	document.getElementById("kit-prepare-list").innerHTML = listHtml;
 	document.getElementById("kit-prepare-note").value = "";
@@ -12988,7 +13160,8 @@ window.__hvac = Object.freeze({
 	"features/work-progress/photo-upload.js": photo_upload_exports,
 	"features/work-progress/state.js": state_exports$2,
 	"features/work-progress/upload.js": upload_exports,
-	"features/work-progress/export.js": export_exports
+	"features/work-progress/export.js": export_exports,
+	"features/shell/version-check.js": version_check_exports
 });
 configureShell();
 setUnauthorizedHandler(handleUnauthorized);
@@ -13021,6 +13194,12 @@ createActionDelegate("app-", {
 	"app-kits-clear-search": { click: function() {
 		clearSearchAutofill();
 		renderKits();
+	} },
+	"app-update-later": { click: function() {
+		snoozeAppUpdate();
+	} },
+	"app-update-reload": { click: function() {
+		reloadForUpdate();
 	} }
 }).init();
 initNotifActions();
@@ -13042,4 +13221,5 @@ initInventoryPhoto();
 initBottomsheet(() => switchTab(appState.currentTab));
 initNotifications();
 initShellApp();
+initVersionCheck();
 //#endregion

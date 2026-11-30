@@ -294,6 +294,7 @@
 [data-page="kit"] .kit-content .kit-component-status { font-size: var(--fs-12); font-weight: var(--fw-medium); white-space: nowrap; }
 [data-page="kit"] .kit-content .kit-component-status.is-normal { color: var(--c-success); }
 [data-page="kit"] .kit-content .kit-component-status.is-insufficient { color: var(--c-warning); }
+[data-page="kit"] .kit-content .kit-component-prepared { display: block; color: var(--c-muted); font-size: var(--fs-12); }
 [data-page="kit"] .kit-content .kit-component-status.is-shortage { color: var(--c-danger); }
 [data-page="kit"] .kit-content .kit-empty-state { padding: 64px 20px; border: 1px dashed var(--c-border-strong); border-radius: var(--r-lg); background: var(--c-white); text-align: center; }
 [data-page="kit"] .kit-content .kit-empty-icon { font-size: var(--fs-28); }

@@ -10,7 +10,7 @@ import { getAllItems, getInventoryMeta } from '../../core/inventory-read-model.j
 import { esc } from '../../core/utils.js';
 import { getFilteredInventoryItems } from '../inventory/filters.js';
 import { getInventoryDashboardStats, getInventoryStatus, showInventoryStatusList } from '../inventory/status.js';
-import { getKitStatus, showKitStatusList } from '../kits/status.js';
+import { isKitInAlert, showKitStatusList } from '../kits/status.js';
 import { navigateToTab } from '../shell/navigation.js';
 import { showStocktakeList } from '../stocktake/page.js';
 
@@ -70,7 +70,7 @@ function getNotificationSummary() {
     const counts = getNotificationSingleCounts();
     loading = counts.loading;
     if (!loading) {
-      if (counts.out > 0) categories.push({ kind: 'out', tone: 'out', icon: '⛔', label: '缺貨商品', count: counts.out, unit: '項', description: '目前有 ' + counts.out + ' 個品項庫存為 0' });
+      if (counts.out > 0) categories.push({ kind: 'out', tone: 'out', icon: '⛔', label: '缺貨商品', count: counts.out, unit: '項', description: '目前有 ' + counts.out + ' 個品項可用庫存為 0' });
       if (counts.low > 0) categories.push({ kind: 'low', tone: 'low', icon: '⚠', label: '低庫存商品', count: counts.low, unit: '項', description: '有 ' + counts.low + ' 個品項低於安全庫存' });
     }
   } else if (appState.currentTab === 'kit') {
@@ -78,10 +78,13 @@ function getNotificationSummary() {
     if (getFullItemsLoadedSite() !== appState.currentSite && !kits.length) {
       loading = true;
     } else {
-      const shortage = kits.filter(function(kit) { return getKitStatus(kit).status === 'shortage'; }).length;
-      const insufficient = kits.filter(function(kit) { return getKitStatus(kit).status === 'insufficient'; }).length;
-      if (shortage > 0) categories.push({ kind: 'shortage', tone: 'kit', icon: '🟣', label: '整組缺料', count: shortage, unit: '組', description: '有 ' + shortage + ' 組設備因材料不足無法完整組裝' });
-      if (insufficient > 0) categories.push({ kind: 'insufficient', tone: 'kit-secondary', icon: '🟠', label: '整組庫存不足', count: insufficient, unit: '組', description: '有 ' + insufficient + ' 組設備的材料庫存不足' });
+      const countOf = function(type) { return kits.filter(function(kit) { return isKitInAlert(kit, type); }).length; };
+      const out = countOf('out');
+      const low = countOf('low');
+      const shortage = countOf('shortage');
+      if (out > 0) categories.push({ kind: 'kit-out', tone: 'out', icon: '⛔', label: '整組缺貨', count: out, unit: '組', description: '有 ' + out + ' 組整組可用庫存為 0' });
+      if (low > 0) categories.push({ kind: 'kit-low', tone: 'low', icon: '⚠', label: '整組低庫存', count: low, unit: '組', description: '有 ' + low + ' 組低於或等於警示值' });
+      if (shortage > 0) categories.push({ kind: 'shortage', tone: 'kit', icon: '🟣', label: '整組缺料', count: shortage, unit: '組', description: '有 ' + shortage + ' 組設備因材料不足無法再組裝' });
     }
   }
   const reminder = getStocktakeReminderState();
@@ -146,10 +149,12 @@ function openNotificationDetail(kind) {
   } else if (kind === 'low') {
     if (appState.currentTab === 'stocktake') showStocktakeList('low');
     else showInventoryStatusList('low');
+  } else if (kind === 'kit-out') {
+    showKitStatusList('out');
+  } else if (kind === 'kit-low') {
+    showKitStatusList('low');
   } else if (kind === 'shortage') {
     showKitStatusList('shortage');
-  } else if (kind === 'insufficient') {
-    showKitStatusList('insufficient');
   } else if (kind === 'reminder') {
     navigateToTab('stocktake');
   }

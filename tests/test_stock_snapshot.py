@@ -250,7 +250,9 @@ def test_past_export_reads_immutable_snapshot(client):
     [kit_position] = table(kit_book["整組－位置明細"], kit["item_id"])
     assert (kit_position["位置"], kit_position["位置數量"], kit_position["櫃子說明"]) == ("編號Q | 3-3", 0, "東側")
     [component] = table(kit_book["整組－組成材料"], kit["item_id"])
-    assert (component["材料名稱"], component["目前庫存"], component["材料狀態"]) == ("快照品", 4, "正常")
+    # 材料待領出取快照當天的值（之後改成 0 不影響）：可用 4-3=1，不夠一組
+    assert (component["材料名稱"], component["目前庫存"], component["待領出"], component["可用庫存"],
+            component["材料狀態"]) == ("快照品", 4, 3, 1, "庫存不足")
 
 
 def test_export_today_is_live_and_catchup_is_labelled(client):

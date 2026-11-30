@@ -15,6 +15,7 @@
 啟動：.venv/Scripts/python.exe -m uvicorn main:app --host 0.0.0.0 --port 8000
 """
 import datetime
+import hashlib
 import json
 import os
 import re
@@ -198,8 +199,8 @@ def _use_dist_entries(html: str) -> str:
 
     return _PAGE_ENTRY_RE.sub(_swap_entry, html)
 
-def _versioned_html(path: str) -> Response:
-    """回傳 HTML，並把 static 資源的 ?v=N 版本參數動態換成「檔案 mtime」。
+def _render_page(path: str) -> str:
+    """讀取 HTML，並把 static 資源的 ?v=N 版本參數動態換成「檔案 mtime」。
 
     方案 A（自動版本號）：開發者改 JS/CSS 存檔後，mtime 變 → 版本號自動變，
     瀏覽器看到新 URL 就會重新下載，不再需要手動改 ?v=13 → ?v=14。
@@ -216,8 +217,26 @@ def _versioned_html(path: str) -> Response:
             return f"{url}?v={os.stat(fp).st_mtime_ns}"
         return m.group(0)                     # 檔案不存在（不該發生）→ 原樣保留
 
-    html = _STATIC_RE.sub(_swap, _use_dist_entries(_expand_includes(html)))
+    return _STATIC_RE.sub(_swap, _use_dist_entries(_expand_includes(html)))
+
+# 建置檔名本身帶內容 hash，重新建置出相同內容時只有 mtime 變，不算新版本
+_DIST_VERSION_QUERY_RE = re.compile(r'(/static/dist/[^"\'? >]+)\?v=\d+')
+
+def _page_version(html: str) -> str:
+    """頁面版本：送出內容（含資源檔名與版本參數）的雜湊"""
+    return hashlib.sha256(_DIST_VERSION_QUERY_RE.sub(r"\1", html).encode("utf-8")).hexdigest()[:16]
+
+def _versioned_html(path: str) -> Response:
+    """回傳版本化後的 HTML；頁面有版本佔位字串時填入目前版本，供前端偵測系統更新"""
+    html = _render_page(path)
+    html = html.replace("__APP_VERSION__", _page_version(html))
     return Response(html, media_type="text/html", headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
+
+@app.get("/api/version")
+def app_version():
+    """主頁目前版本。公開：只回傳公開頁面的雜湊；背景查詢不可因登入過期而把使用者導離頁面"""
+    idx = os.path.join(STATIC_DIR, "index.html")
+    return {"version": _page_version(_render_page(idx)) if os.path.exists(idx) else ""}
 
 @app.get("/")
 def index():

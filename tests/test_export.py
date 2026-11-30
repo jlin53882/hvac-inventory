@@ -1001,12 +1001,12 @@ def test_kit_export_quantity_uses_item_stocks_only(client):
 
 
 def test_kit_export_component_stock_is_material_item_stocks_sum(client):
-    """組成材料「目前庫存」= 材料 item 的 SUM(item_stocks.qty)（多位置加總，不扣材料待領出）；可組數 = floor(庫存/需求)。"""
+    """組成材料「目前庫存」= 材料 item 的 SUM(item_stocks.qty)（多位置加總）；可組數與材料狀態以可用庫存（扣材料待領出）計算。"""
     material = client.post("/api/items", json={
         "name": "多位置材料", "brand": "測試牌", "code": "KIT-COMP-MAT", "site": "office", "unit": "個",
         "stocks": [{"location": "編號A | 1-1", "qty": 4}, {"location": "編號B | 1-1", "qty": 3}],
     }).json()
-    _set_prepared_qty(material["id"], 1)
+    _set_prepared_qty(material["id"], 2)
     kit = client.post("/api/kits", json={
         "name": "材料加總整組", "brand": "測試牌", "code": "KIT-COMP", "site": "office",
         "items": [{"item_id": material["id"], "qty": 2}],
@@ -1015,7 +1015,13 @@ def test_kit_export_component_stock_is_material_item_stocks_sum(client):
     book = load_workbook(io.BytesIO(client.get("/api/kit-export?sections=components").content))
     headers, rows = _kit_sheet_rows(book["整組－組成材料"], kit["item_id"])
     comp = dict(zip(headers, rows[0]))
-    assert (comp["每組需求"], comp["目前庫存"], comp["可組數"], comp["材料狀態"]) == (2, 7, 3, "正常")
+    assert (comp["每組需求"], comp["目前庫存"], comp["待領出"], comp["可用庫存"], comp["可組數"], comp["材料狀態"]) == (2, 7, 2, 5, 2, "正常")
+    # 全部待領出 → 帳上有貨但不能再組：缺料
+    _set_prepared_qty(material["id"], 7)
+    book = load_workbook(io.BytesIO(client.get("/api/kit-export?sections=components").content))
+    headers, rows = _kit_sheet_rows(book["整組－組成材料"], kit["item_id"])
+    comp = dict(zip(headers, rows[0]))
+    assert (comp["目前庫存"], comp["可用庫存"], comp["可組數"], comp["材料狀態"]) == (7, 0, 0, "缺料")
 
 
 def test_position_sheets_include_cabinet_note_from_settings(client):
@@ -1116,6 +1122,7 @@ def test_kit_low_stock_create_update_list_and_export_status(client):
         return {k["id"]: k["low_stock"] for k in client.get("/api/kits?site=all").json()}
 
     assert stored()[default_kit["id"]] == 0 and stored()[kit["id"]] == 2
+    assert all(k["prepared_qty"] == 0 for k in client.get("/api/kits?site=all").json()), "卡片狀態標籤需要待領出數量"
     assert client.put(f"/api/kits/{kit['id']}", json=payload).status_code == 200
     assert stored()[kit["id"]] == 2, "未帶 low_stock 的舊請求不得清掉原值"
     assert client.put(f"/api/kits/{kit['id']}", json={**payload, "low_stock": 1.5}).status_code == 200

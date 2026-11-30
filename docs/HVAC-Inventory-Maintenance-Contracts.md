@@ -74,12 +74,15 @@ After the repository's three-decimal normalization:
 
 | Status | Contract |
 |---|---|
-| Zero stock | Non-kit item with `qty <= 0` |
-| Low stock | Non-kit item with `qty > 0`, `low_stock > 0`, and `qty <= low_stock` |
+| Zero stock | Non-kit item with `available <= 0` |
+| Low stock | Non-kit item with `available > 0`, `low_stock > 0`, and `available <= low_stock` |
 | Normal | Neither zero-stock nor low-stock condition |
-| Kit status | Determined by BOM shortage/insufficient semantics, not ordinary material KPI classification |
+| Kit own stock | Out (`available <= 0`, negative shown as data error) / low, same rule as above |
+| Kit material | Shortage (`need > 0` and component `available <= 0`) / insufficient (`available < need`) |
 
 Zero-stock and low-stock are mutually exclusive. Kits (`is_kit=1`) are excluded from ordinary material zero/low KPIs and lists; kit availability is evaluated through BOM and shortage/insufficient logic.
+
+`available = total_qty - prepared_qty` (normalized to three decimals). Alert classification everywhere — page and home statistics, KPI cards, notifications, status lists, stocktake alert lists, kit material status and both Excel exports — uses `available`; displayed stock totals, stocktake system quantities and the `total_qty` aggregate remain total stock. A view that shows an alert for an item with stock on hand must also show its prepared quantity.
 
 Server and frontend status consumers must use the same normalization boundary. Do not derive paginated KPI values from the current page length when the API provides complete filtered aggregate stats.
 

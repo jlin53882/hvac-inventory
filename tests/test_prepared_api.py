@@ -308,3 +308,28 @@ class TestKitComponentsInPayload:
         assert "need_qty" in comp
         assert "stock" in comp
         assert "has_photo" in comp
+
+
+# ========== 缺貨／低庫存以可用庫存（總庫存－待領出）判定 ==========
+
+def test_alert_stats_and_kit_components_use_available_stock(client):
+    """首頁統計、分頁統計與清單、整組材料資料一律扣待領出；庫存總數維持總庫存。"""
+    all_reserved = _add_item(client, name="全部待領出", qty=5)
+    low = _add_item(client, name="可用低庫存", qty=5, low_stock=2)
+    normal = _add_item(client, name="正常品", qty=5, low_stock=2)
+    for item, qty in ((all_reserved, 5), (low, 3), (normal, 1)):
+        assert client.post(f"/api/items/{item['id']}/prepare", json={"qty": qty}).status_code == 200
+    _create_kit(client, "可用判定整組", [all_reserved["id"]])
+
+    summary = client.get("/api/stats?site=office").json()
+    assert [(i["name"], i["qty"], i["prepared_qty"]) for i in summary["zero_items"]] == [("全部待領出", 5, 5)]
+    assert [i["name"] for i in summary["low_items"]] == ["可用低庫存"]
+    assert (summary["zero_stock"], summary["low_stock"]) == (1, 1)
+
+    page = client.get("/api/items?site=office&page=1&include_alert_items=1").json()["stats"]
+    assert (page["zero_stock"], page["low_stock"], page["total_qty"]) == (1, 1, 15)
+    assert [(i["name"], i["qty"], i["prepared_qty"]) for i in page["zero_items"]] == [("全部待領出", 5, 5)]
+    assert [(i["name"], i["qty"], i["prepared_qty"]) for i in page["low_items"]] == [("可用低庫存", 5, 3)]
+
+    [kit] = client.get("/api/kits?site=office").json()
+    assert [(c["stock"], c["prepared_qty"]) for c in kit["components"]] == [(5, 5)]

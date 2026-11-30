@@ -167,8 +167,11 @@ def load_kit_locations(conn, day: str) -> list:
 
 def load_kit_components(conn, day: str) -> list:
     return conn.execute(
-        "SELECT kit_id, item_id, need_qty, brand, name, code, unit, stock FROM stock_snapshot_kit_components "
-        "WHERE snapshot_date=? ORDER BY kit_id, component_id", (day,)).fetchall()
+        # 材料的待領出取同一天快照的品項列；快照當時已刪除的材料沒有品項列，視為 0
+        "SELECT c.kit_id, c.item_id, c.need_qty, c.brand, c.name, c.code, c.unit, c.stock, "
+        "COALESCE(i.prepared_qty, 0) AS prepared_qty FROM stock_snapshot_kit_components c "
+        "LEFT JOIN stock_snapshot_items i ON i.snapshot_date=c.snapshot_date AND i.item_id=c.item_id "
+        "WHERE c.snapshot_date=? ORDER BY c.kit_id, c.component_id", (day,)).fetchall()
 
 
 # ---------- 排程 ----------

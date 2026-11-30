@@ -21,7 +21,6 @@
   .notif-category.is-out {--notif-accent:var(--c-danger)}
   .notif-category.is-low {--notif-accent:var(--c-warning)}
   .notif-category.is-kit {--notif-accent:var(--c-prepare-solid)}
-  .notif-category.is-kit-secondary {--notif-accent:var(--c-warning)}
   .notif-category.is-reminder {--notif-accent:var(--c-primary)}
   .notif-normal,.notif-error {display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:170px;padding:24px 16px;color:var(--c-muted);text-align:center}
   .notif-normal span {display:grid;place-items:center;width:42px;height:42px;margin-bottom:10px;border-radius:50%;background:var(--c-success-soft);color:var(--c-success);font-size:var(--fs-20)}

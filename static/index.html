@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="app-version" content="__APP_VERSION__">
 <title>振佳空調管理系統</title>
 <link rel="stylesheet" href="/static/css/0-tokens/tokens.css">
 <link rel="stylesheet" href="/static/css/1-base/base.css">
@@ -135,6 +136,12 @@
     <div id="notif-list" class="notif-list" aria-live="polite"></div>
   </div>
   <div class="notif-backdrop" id="notifBackdrop" aria-hidden="true"></div>
+
+  <!-- 系統更新提示（features/shell/version-check.js） -->
+  <div class="reminder is-update" id="update-banner" role="status" style="display:none">
+    <span>🔄 <b>系統已更新</b>，重新整理後使用新版</span>
+    <span class="update-banner-actions"><button type="button" class="btn btn--secondary btn--sm" data-action="app-update-later">稍後</button><button type="button" class="btn btn--primary btn--sm" data-action="app-update-reload">重新整理</button></span>
+  </div>
 
   <!-- 每月25日盤點提醒 -->
   <div class="reminder" id="reminder" style="display:none">

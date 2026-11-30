@@ -14,6 +14,7 @@ import { initUiActions } from '../core/ui-actions.js';
 import { initInventoryPhoto } from '../features/inventory/photo.js';
 import { initKitsPage, renderKits } from '../features/kits/page.js';
 import { initInventoryFilters } from '../features/inventory/filters.js';
+import { initVersionCheck, reloadForUpdate, snoozeAppUpdate } from '../features/shell/version-check.js';
 import { clearSearchAutofill, closeSidebar, configureShell, initShellApp, switchSite, switchTab, toggleAvatarMenu, toggleSidebar } from '../features/shell/app.js';
 import { createActionDelegate } from '../core/actions.js';
 import { initInventoryDispatch } from '../features/inventory/dispatch.js';
@@ -125,6 +126,7 @@ import * as m86 from '../features/work-progress/photo-upload.js';
 import * as m87 from '../features/work-progress/state.js';
 import * as m88 from '../features/work-progress/upload.js';
 import * as m89 from '../features/work-progress/export.js';
+import * as m90 from '../features/shell/version-check.js';
 
 window.__hvac = Object.freeze({
   'components/card.js': m0,
@@ -217,6 +219,7 @@ window.__hvac = Object.freeze({
   'features/work-progress/state.js': m87,
   'features/work-progress/upload.js': m88,
   'features/work-progress/export.js': m89,
+  'features/shell/version-check.js': m90,
 });
 
 // 先組裝 shell 的 port（切頁、資料重新整理後的畫面更新），之後各模組的 init 與使用者操作才可能用到
@@ -240,6 +243,8 @@ createActionDelegate('app-', {
   'app-site': { click: function(el) { switchSite(el.dataset.site); } },
   'app-avatar-menu': { click: function() { toggleAvatarMenu(); } },
   'app-kits-clear-search': { click: function() { clearSearchAutofill(); renderKits(); } },
+  'app-update-later': { click: function() { snoozeAppUpdate(); } },
+  'app-update-reload': { click: function() { reloadForUpdate(); } },
 }).init();
 initNotifActions();
 initAccountActions();
@@ -260,3 +265,4 @@ initInventoryPhoto();
 initBottomsheet(() => switchTab(appState.currentTab));
 initNotifications();
 initShellApp();
+initVersionCheck();

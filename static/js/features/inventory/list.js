@@ -153,7 +153,8 @@ function renderInventoryTable(list, isViewer, canStockout) {
       h += '<td class="col-qty ' + (isZero ? 'is-out' : (isLow ? 'is-low' : 'is-ok')) + '">' + displayStr + '</td>';
       h += '<td>' + esc(i.unit) + '</td>';
       h += '<td class="col-loc">' + locStr + '</td>';
-      h += '<td class="col-status">' + statusHTML + '</td>';
+      const preparedHTML = status.prepared > 0 ? '<br><span class="m-tag green">待領出 ' + esc(Qty.format(status.prepared, Qty.unitTypeOf(i.unit))) + '</span>' : '';
+      h += '<td class="col-status">' + statusHTML + preparedHTML + '</td>';
       h += '<td class="col-actions">';
       h += buildInventoryStockoutActions(i, canStockout, false);
       h += buildInventoryItemActionMenu(i.id, isViewer);

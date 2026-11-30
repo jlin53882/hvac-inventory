@@ -368,18 +368,23 @@ def _kit_totals(kit_positions) -> dict:
     return qty_by_id
 
 
-def _kit_component_state(stock: float, need: float) -> str:
-    """與整組頁材料狀態一致：缺料 / 庫存不足 / 正常（1e-9 容差）。"""
-    if need > 0 and stock <= 0:
+def _component_available(component) -> float:
+    """材料可用庫存（庫存－待領出），依三位小數契約正規化。"""
+    return round((component["stock"] or 0) - (component["prepared_qty"] or 0), 3)
+
+
+def _kit_component_state(available: float, need: float) -> str:
+    """與整組頁材料狀態一致（以可用庫存判定）：缺料 / 庫存不足 / 正常（1e-9 容差）。"""
+    if need > 0 and available <= 0:
         return "缺料"
-    if stock < need - 1e-9:
+    if available < need - 1e-9:
         return "庫存不足"
     return "正常"
 
 
 def _kit_material_status(components) -> str:
     """整組材料狀態：任一缺料 → 缺料；否則任一不足 → 庫存不足；否則正常。"""
-    states = [_kit_component_state(c["stock"] or 0, c["need_qty"] or 0) for c in components]
+    states = [_kit_component_state(_component_available(c), c["need_qty"] or 0) for c in components]
     if "缺料" in states:
         return "缺料"
     if "庫存不足" in states:
@@ -486,28 +491,29 @@ def _build_kit_position_sheet(ws, kit_items, kit_positions, suggested_by_kit, qt
 def _build_kit_component_sheet(ws, kit_items, components_by_kit, qty_types):
     """整組組成材料（BOM）：每個整組的每項材料一列，含需求量、目前庫存與缺料狀態。"""
     headers = ["整組編號(系統編號)", "整組名稱", "材料編號(系統編號)", "廠牌", "材料名稱", "型號", "單位", "每組需求", "目前庫存",
-               "可組數", "材料狀態"]
+               "待領出", "可用庫存", "可組數", "材料狀態"]
     _write_headers(ws, headers)
     _style_header(ws, 5)
 
     for kit in kit_items:
         for comp in components_by_kit.get(kit["kit_id"], []):
             need = comp["need_qty"] or 0
-            stock = comp["stock"] or 0
-            buildable = int(stock // need) if need > 0 and stock > 0 else 0
+            available = _component_available(comp)
+            buildable = int(available // need) if need > 0 and available > 0 else 0
             ws.append([kit["id"], _safe(kit["name"]), comp["item_id"], _safe(comp["brand"] or "未設定廠牌"), _safe(comp["name"]),
-                       _safe(comp["code"]), _safe(comp["unit"]), need, stock, buildable, _kit_component_state(stock, need)])
+                       _safe(comp["code"]), _safe(comp["unit"]), need, comp["stock"] or 0, comp["prepared_qty"] or 0, available,
+                       buildable, _kit_component_state(available, need)])
 
     if ws.max_row > 5:
         _add_table(ws, "tblKitComponent", 5)
-        _style_data(ws, 5, qty_columns=(8, 9, 10))
+        _style_data(ws, 5, qty_columns=(8, 9, 10, 11, 12))
         for row in range(6, ws.max_row + 1):
             fmt = _qty_format(qty_types.get(str(ws.cell(row, 7).value).lstrip("'"), "decimal"))
-            for col in (8, 9):
+            for col in (8, 9, 10, 11):
                 ws.cell(row, col).number_format = fmt
-        status_range = f"K6:K{ws.max_row}"
+        status_range = f"M6:M{ws.max_row}"
         for status, color in (("缺料", "FECACA"), ("庫存不足", "FED7AA")):
-            ws.conditional_formatting.add(status_range, FormulaRule(formula=[f'$K6="{status}"'], fill=PatternFill("solid", fgColor=color)))
+            ws.conditional_formatting.add(status_range, FormulaRule(formula=[f'$M6="{status}"'], fill=PatternFill("solid", fgColor=color)))
     else:
         _write_empty(ws, 6, "目前沒有整組組成材料")
 
@@ -942,7 +948,7 @@ def _query_live_kit_stock(conn) -> tuple[list, list, dict, dict]:
 
     # 組成材料（BOM）與材料目前總庫存
     components_by_kit = _group_by_kit(conn.execute(
-        "SELECT ki.kit_id, ki.item_id, ki.qty AS need_qty, m.brand, m.name, m.code, m.unit, "
+        "SELECT ki.kit_id, ki.item_id, ki.qty AS need_qty, m.brand, m.name, m.code, m.unit, m.prepared_qty, "
         "COALESCE((SELECT SUM(s.qty) FROM item_stocks s WHERE s.item_id=ki.item_id), 0) AS stock "
         "FROM kit_items ki JOIN items m ON m.id=ki.item_id "
         "JOIN kits k ON k.id=ki.kit_id JOIN items i ON i.id=k.item_id "
@@ -1016,7 +1022,7 @@ def _build_kit_workbook(selected_sections, period_text, data: _KitExportData):
 
     if "components" in selected_sections:
         component = wb.create_sheet("整組－組成材料")
-        _style_title(component, "整組－組成材料", period_text, header_count=11)
+        _style_title(component, "整組－組成材料", period_text, header_count=13)
         _build_kit_component_sheet(component, kit_items, components_by_kit, qty_types)
     
     if "alerts" in selected_sections:

@@ -115,7 +115,7 @@ export function clearSharedStatusListModal() {
   statusListContext = null;
 }
 
-// options.status 由呼叫端依自己的庫存規則算好（{ qty, isOutOfStock }）；元件不認識 inventory 的判定實作。
+// options.status 由呼叫端依自己的庫存規則算好（{ qty, prepared, isOutOfStock }）；元件不認識 inventory 的判定實作。
 // editable 的列會呼叫 Inventory.openEditModal(id)：呼叫端需先把品項放進編輯快取（見 inventory/status.js rememberInventoryAlertItem）。
 export function renderSharedProductStatusItem(item, options) {
   const config = options || {};
@@ -133,6 +133,9 @@ export function renderSharedProductStatusItem(item, options) {
   const threshold = !isOut && item.low_stock > 0
     ? `<span class="inventory-status-meta">警示值 ${esc(statusListFormatQuantity(item.low_stock, item.unit))}</span>`
     : '';
+  const preparedHTML = status.prepared > 0
+    ? `<span class="inventory-status-meta">待領出 ${esc(statusListFormatQuantity(status.prepared, item.unit))}</span>`
+    : '';
   return `<article class="inventory-status-item status-list-mobile-row ${esc(isOut ? 'is-out' : 'is-low')}">
     <div class="inventory-status-thumb">${buildThumb(item.id, item.has_photo, item.name, '📦', item.thumbnail_url)}</div>
     <div class="inventory-status-info">
@@ -144,6 +147,7 @@ export function renderSharedProductStatusItem(item, options) {
     <div class="inventory-status-values">
       <span class="inventory-status-badge ${esc(badgeClass)}">${esc(badgeText)}</span>
       <strong>${esc(statusListFormatQuantity(status.qty, item.unit))} <small>${esc(item.unit || '')}</small></strong>
+      ${preparedHTML}
       ${threshold}
     </div>
     ${editAction}

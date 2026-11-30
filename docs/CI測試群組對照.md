@@ -76,6 +76,8 @@
 - `tests/action_delegate_runtime.test.js`、`tests/action_tables_runtime.test.js`、`tests/stockout_actions_runtime.test.js`：由 `test_frontend_assets.py` 的 data-action 守衛執行（事件委派機制、每個 `*_ACTIONS` 表逐一觸發）
 - `tests/inventory_read_model_runtime.test.js`、`tests/shared_read_model_runtime.test.js`：由 `test_frontend_state_ownership.py` 執行（read-model 的 getter / setter）
 - `tests/tab_async_lifecycle.test.js`
+- `tests/version_check_runtime.test.js`：由 `test_frontend_assets.py` 的系統更新提示測試執行
+- `tests/kit_stock_status_runtime.test.js`：由 `test_frontend_assets.py` 的整組庫存狀態標籤測試執行
 - `tests/work_progress_detail_target_lifecycle.test.js`
 - `tests/work_progress_upload_progress.test.js`：由 `test_work_progress_ui_regressions.py` 執行（上傳進度條）
 - `tests/visual/button_probe.js`：由 `visual/test_button_contract.py` 使用

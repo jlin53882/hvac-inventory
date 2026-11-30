@@ -223,8 +223,11 @@ REVIEWED_SAFE_BODIES = {
     "photoSrc(o.item_id, 'thumbnail')", "thumbnailUrl || photoSrc(id, 'thumbnail')",
     # inventory.js desktop redesign（2026-09-09）：條件文字為固定 UI；數值由格式化 helper 產生。
     # kits.js dashboard（2026-09-09）：以下為 renderer 內部已 esc 的 HTML 組合或 DB 數字主鍵。
-    "renderKitStatusBadge(status.status)", "renderKitActionButtons(k, isViewer, isM, status)",
+    "renderKitStatusBadge(status.status)", "renderKitStockStatusBadge(getKitStockStatus(k))", "renderKitActionButtons(k, isViewer, isM, status)",
     "components.map(renderKitComponentRow).join('')",
+    # 整組 KPI 與異常清單：renderer／fragment 內部欄位皆經 esc()，其餘為固定常數字串
+    "cards.map(renderKitKpiCard).join('')", "card.type ? ' is-clickable' : ''", "attrs",
+    "type === 'shortage' ? renderKitMissingMaterials(kit) : ''", "preparedHTML", "thresholdHTML",
     "hasFilter ? '沒有符合條件的庫存品項' : '目前沒有庫存品項'",
     "hasFilter ? '可以嘗試清除篩選或調整搜尋條件。' : '新增品項後，庫存與位置會在這裡集中管理。'",
     "clearButton", "addButton", "formatInventoryQuantity(totalQty)", "lowCount", "zeroCount",
@@ -235,7 +238,7 @@ REVIEWED_SAFE_BODIES = {
     "itemCount", "absNum(totalPrepared)", "item.prepared_qty", "photo", "nonStock",
     "absNum(item.prepared_qty)", "absNum(item.qty)", "actions",
     # 共用 status-list renderer：rows/locationFilter/extraHTML 是已 esc 的內部 fragment；buildThumb 統一處理 URL/placeholder。
-    "locationFilter", "rows", "columnHeadings", "buildThumb(kit.item_id, !!source.has_photo, kit.name, '🔧', source.thumbnail_url)",
+    "locationFilter", "rows", "columnHeadings",
     "buildThumb(kit.item_id, !!kit.has_photo, kit.name, '🔧', kit.thumbnail_url)",
     "buildThumb(item.id, item.has_photo, item.name, '📦', item.thumbnail_url)", "config.extraHTML || ''",
     "missingHTML", "statusListFormatQuantity(stock)", "statusListFormatQuantity(status.qty)",

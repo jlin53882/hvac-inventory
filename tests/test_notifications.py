@@ -34,7 +34,9 @@ def test_notification_summary_center_shell_and_reuses_existing_dialogs():
     assert "showStocktakeList('zero')" in js
     assert "showStocktakeList('low')" in js
     assert "showKitStatusList('shortage')" in js
-    assert "showKitStatusList('insufficient')" in js
+    assert "showKitStatusList('out')" in js
+    assert "showKitStatusList('low')" in js
+    assert "showKitStatusList('insufficient')" not in js
     assert '/api/items' not in js
     assert '/api/kits' not in js
 
@@ -142,8 +144,10 @@ context.closeNotif = function() { calls.push('close'); };
 context.openNotificationDetail('out');
 context.appState.currentTab = 'stocktake'; context.openNotificationDetail('low');
 context.appState.currentTab = 'kit'; context.openNotificationDetail('shortage');
+context.openNotificationDetail('kit-out');
+context.openNotificationDetail('kit-low');
 context.openNotificationDetail('reminder');
-if (calls.join('|') !== 'close|inventory:out|close|stocktake:low|close|kit:shortage|close|tab:stocktake') throw new Error(calls.join('|'));
+if (calls.join('|') !== 'close|inventory:out|close|stocktake:low|close|kit:shortage|close|kit:out|close|kit:low|close|tab:stocktake') throw new Error(calls.join('|'));
 """
     result = subprocess.run(["node", "-e", script], cwd=BASE_DIR, capture_output=True, text=True, encoding="utf-8")
     assert result.returncode == 0, result.stderr or result.stdout

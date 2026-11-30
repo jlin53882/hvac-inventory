@@ -292,7 +292,7 @@ LEAK_SCENARIOS = [
     ("modal-petty-cash-engineering", "petty-cash", "petty-cash", "hvac('features/petty-cash/engineering-modal.js').pcOpenEngineeringModal()"),
     ("modal-status-inventory", "inventory", "inventory", "hvac('features/inventory/status.js').showInventoryStatusList('low')"),
     ("modal-status-stocktake", "stocktake", "stocktake", "hvac('features/stocktake/page.js').showStocktakeList('low')"),
-    ("modal-status-kit", "kit", "kit", "hvac('features/kits/status.js').showKitStatusList('insufficient')"),
+    ("modal-status-kit", "kit", "kit", "hvac('features/kits/status.js').showKitStatusList('low')"),
 ]
 KNOWN_LEAKS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "known_css_leaks.json")
 

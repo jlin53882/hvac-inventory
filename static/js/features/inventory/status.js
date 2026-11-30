@@ -14,14 +14,19 @@ function getInventoryDisplayQty(item) {
   return Math.round((Number(item.qty || 0) + Number(delta)) * 1000) / 1000;
 }
 
-// 單一庫存、KPI、卡片、表格與詳情清單共用既有判定語意。
+// 單一庫存、KPI、卡片、表格與詳情清單共用判定：缺貨／低庫存看可用庫存（總庫存－待領出）；qty 仍是顯示用總庫存。
 function getInventoryStatusForQty(item, qty) {
-  const normalizedQty = Math.round(Number(qty || 0) * 1000) / 1000;
-  const isOutOfStock = !item.is_kit && normalizedQty <= 0;
+  const round = function(value) { return Math.round(Number(value || 0) * 1000) / 1000; };
+  const normalizedQty = round(qty);
+  const prepared = round(item.prepared_qty);
+  const available = round(normalizedQty - prepared);
+  const isOutOfStock = !item.is_kit && available <= 0;
   return {
     qty: normalizedQty,
+    prepared: prepared,
+    available: available,
     isOutOfStock: isOutOfStock,
-    isLowStock: !isOutOfStock && item.low_stock > 0 && normalizedQty <= item.low_stock,
+    isLowStock: !isOutOfStock && item.low_stock > 0 && available <= item.low_stock,
   };
 }
 
@@ -103,7 +108,7 @@ export function renderInventoryDashboard(list, aggregateStats) {
     </button>
     <button type="button" class="inventory-kpi-card ui-kpi-card ui-kpi-card--red inventory-kpi-out" data-action="inventory-status-list" data-type="out" aria-label="查看缺貨商品">
       <span class="inventory-kpi-icon ui-kpi-icon" aria-hidden="true">⛔</span>
-      <div class="ui-kpi-body"><div class="inventory-kpi-label ui-kpi-label">缺貨</div><div class="inventory-kpi-number ui-kpi-value">${esc(String(zeroCount))}</div><span class="ui-kpi-meta">數量為 0 · <span class="inventory-kpi-action">查看清單</span></span></div>
+      <div class="ui-kpi-body"><div class="inventory-kpi-label ui-kpi-label">缺貨</div><div class="inventory-kpi-number ui-kpi-value">${esc(String(zeroCount))}</div><span class="ui-kpi-meta">可用為 0 · <span class="inventory-kpi-action">查看清單</span></span></div>
     </button>
   </section>`;
 }
@@ -115,7 +120,7 @@ function getInventoryStatusItems(type) {
   const dashboard = getInventoryDashboardStats(pageItems, aggregateStats);
   return (isLow ? dashboard.lowItems : dashboard.zeroItems)
     .slice()
-    .sort(function(a, b) { return getInventoryStatus(a).qty - getInventoryStatus(b).qty; });
+    .sort(function(a, b) { return getInventoryStatus(a).available - getInventoryStatus(b).available; });
 }
 
 function getInventoryFilterStateKey() {
@@ -185,7 +190,7 @@ function renderInventoryStatusModal(type, items) {
   const isLow = type === 'low';
   setSharedStatusListContext({
     title: isLow ? '⚠ 低庫存商品' : '⛔ 缺貨商品',
-    intro: isLow ? '庫存數量已低於或等於目前警示值。' : '目前庫存為 0 或以下的單一庫存品項。',
+    intro: isLow ? '可用庫存（庫存－待領出）已低於或等於目前警示值。' : '可用庫存（庫存－待領出）為 0 或以下的單一庫存品項。',
     headerClass: isLow ? 'is-low' : 'is-out',
     items: items,
     emptyText: isLow ? '目前沒有低庫存商品' : '目前沒有缺貨商品',
@@ -219,7 +224,7 @@ export async function showInventoryStatusList(type) {
     try {
       const loaded = await loadInventoryAlertItems(type, requestId);
       if (!loaded || !isInventoryStatusRequestCurrent(requestId, modal, type)) return;
-      items = loaded.sort(function(a, b) { return getInventoryStatus(a).qty - getInventoryStatus(b).qty; });
+      items = loaded.sort(function(a, b) { return getInventoryStatus(a).available - getInventoryStatus(b).available; });
     } catch (e) {
       if (!isInventoryStatusRequestCurrent(requestId, modal, type)) return;
       body.innerHTML = `<div class="inventory-status-empty"><span aria-hidden="true">⚠</span><strong>無法載入完整清單</strong><p>${esc(e.message || '請稍後再試')}</p></div>`;

@@ -63,6 +63,14 @@
   .reminder button {
     flex-shrink: 0;
   }
+  /* 系統更新提示橫幅：沿用提醒橫幅版型，改用主色區分 */
+  .reminder.is-update {
+    background: var(--c-white);
+    border-left-color: var(--c-primary);
+    border-bottom: 1px solid var(--c-border);
+    color: var(--c-text);
+  }
+  .update-banner-actions { display: flex; flex-shrink: 0; gap: 8px; }
   /* 內容區：flex child 需 width:100% 才能正確填滿 sidebar 右側空間 */
   .content { padding: 14px 16px 20px; max-width: 640px; margin: 0 auto; width: 100%; }
 

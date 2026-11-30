@@ -50,7 +50,7 @@ assert.ok(!editContext._cabinetOptions('').includes('不在櫃子清單'), '空�
 // ---- 3. kitLocationEntries / renderKitLocationList：每個位置一行，備註接在該位置後面 ----
 const kitsContext = vm.createContext({ esc: escapeHtml });
 const kitsSource = read('static/js/features/kits/page.js');
-vm.runInContext(extractFunction(kitsSource, 'kitLocationEntries'), kitsContext);
+vm.runInContext(extractFunction(read('static/js/features/kits/status.js'), 'kitLocationEntries'), kitsContext);
 vm.runInContext(extractFunction(kitsSource, 'renderKitLocationList'), kitsContext);
 const entries = JSON.parse(JSON.stringify(kitsContext.kitLocationEntries({
   stock_positions: [

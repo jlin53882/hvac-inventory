@@ -135,6 +135,7 @@ hvac-inventory/
 | Method | Path | 說明 |
 |--------|------|------|
 | GET | `/health` | 健康檢查（監控用） |
+| GET | `/api/version` | 主頁目前版本（公開；前端偵測系統更新） |
 | GET | `/api/items?brand=X&search=Y&location=Z` | 查詢品項 |
 | POST | `/api/items` | 新增品項 |
 | PATCH | `/api/items/{id}` | 修改品項 |

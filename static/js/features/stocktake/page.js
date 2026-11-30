@@ -73,7 +73,7 @@ export async function renderStocktake() {
     <div class="stocktake-kpi-card ui-kpi-card ui-kpi-card--blue"><div class="stocktake-kpi-icon ui-kpi-icon">📦</div><div class="ui-kpi-body"><div class="stocktake-kpi-label ui-kpi-label">品項總數</div><div class="stocktake-kpi-number ui-kpi-value">${esc(String(getAllItems().length))}</div><span class="ui-kpi-meta">目前庫存品項</span></div></div>
     <div class="stocktake-kpi-card ui-kpi-card ui-kpi-card--purple"><div class="stocktake-kpi-icon ui-kpi-icon">🗄️</div><div class="ui-kpi-body"><div class="stocktake-kpi-label ui-kpi-label">庫存總數(件)</div><div class="stocktake-kpi-number ui-kpi-value">${totalQtyStr}</div><span class="ui-kpi-meta">全部品項合計</span></div></div>
     <button type="button" class="stocktake-kpi-card ui-kpi-card ui-kpi-card--amber clickable warn" data-action="stocktake-list" data-type="low" aria-label="查看低庫存品項"><div class="stocktake-kpi-icon ui-kpi-icon">⚠</div><div class="ui-kpi-body"><div class="stocktake-kpi-label ui-kpi-label">低庫存</div><div class="stocktake-kpi-number ui-kpi-value">${esc(String(low))}</div><span class="ui-kpi-meta">低於警示值 · 查看清單</span></div></button>
-    <button type="button" class="stocktake-kpi-card ui-kpi-card ui-kpi-card--red clickable danger" data-action="stocktake-list" data-type="zero" aria-label="查看缺貨品項"><div class="stocktake-kpi-icon ui-kpi-icon">⛔</div><div class="ui-kpi-body"><div class="stocktake-kpi-label ui-kpi-label">缺貨</div><div class="stocktake-kpi-number ui-kpi-value">${esc(String(zero))}</div><span class="ui-kpi-meta">數量為 0 · 查看清單</span></div></button>
+    <button type="button" class="stocktake-kpi-card ui-kpi-card ui-kpi-card--red clickable danger" data-action="stocktake-list" data-type="zero" aria-label="查看缺貨品項"><div class="stocktake-kpi-icon ui-kpi-icon">⛔</div><div class="ui-kpi-body"><div class="stocktake-kpi-label ui-kpi-label">缺貨</div><div class="stocktake-kpi-number ui-kpi-value">${esc(String(zero))}</div><span class="ui-kpi-meta">可用為 0 · 查看清單</span></div></button>
   </section>`;
 
   if (takeDates.length) {
@@ -192,10 +192,10 @@ export function showStocktakeList(type) {
   const items = getAllItems().filter(function(item) {
     const status = getInventoryStatus(item);
     return isLow ? status.isLowStock : status.isOutOfStock;
-  }).sort(function(a, b) { return getInventoryStatus(a).qty - getInventoryStatus(b).qty; });
+  }).sort(function(a, b) { return getInventoryStatus(a).available - getInventoryStatus(b).available; });
   openSharedStatusListModal({
     title: isLow ? '⚠ 低庫存商品' : '⛔ 缺貨商品',
-    intro: isLow ? '庫存數量已低於或等於目前警示值。' : '目前庫存為 0 或以下的單一庫存品項。',
+    intro: isLow ? '可用庫存（庫存－待領出）已低於或等於目前警示值。' : '可用庫存（庫存－待領出）為 0 或以下的單一庫存品項。',
     headerClass: isLow ? 'is-low' : 'is-out',
     items: items,
     emptyText: isLow ? '目前沒有低庫存商品' : '目前沒有缺貨商品',

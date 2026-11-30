@@ -45,14 +45,14 @@ def list_kits(site: Optional[InventorySiteQuery] = None):
             params = (site,)
         kits = conn.execute(
             f"SELECT k.id, k.item_id, k.name, k.note, k.created_at, k.updated_at, "
-            f"i.unit, i.brand, i.code, i.site, i.low_stock FROM kits k "
+            f"i.unit, i.brand, i.code, i.site, i.low_stock, i.prepared_qty FROM kits k "
             f"JOIN items i ON i.id = k.item_id{where} AND i.is_deleted = 0 ORDER BY k.name",
             params).fetchall()
         comps_by_kit: dict = {}
         for chunk in chunked_ids(k["id"] for k in kits):
             placeholders = ",".join("?" * len(chunk))
             for x in conn.execute(f"""
-                SELECT ki.kit_id, ki.item_id, ki.qty as need_qty, i.name, i.brand, i.code, i.unit
+                SELECT ki.kit_id, ki.item_id, ki.qty as need_qty, i.name, i.brand, i.code, i.unit, i.prepared_qty
                 FROM kit_items ki JOIN items i ON i.id = ki.item_id
                 WHERE ki.kit_id IN ({placeholders})
                 ORDER BY ki.id

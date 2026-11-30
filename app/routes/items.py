@@ -146,7 +146,9 @@ def _inventory_page_stats(
     """計算分頁列表對應的完整篩選統計，避免 KPI 只看到當頁資料。"""
     grouped_sql = (
         "SELECT i.id, i.name, i.brand, i.code, i.unit, i.low_stock, "
-        "ROUND(COALESCE(SUM(s.qty), 0), 3) AS qty, GROUP_CONCAT(s.location, '、') AS location"
+        "ROUND(COALESCE(SUM(s.qty), 0), 3) AS qty, "
+        "ROUND(COALESCE(SUM(s.qty), 0) - COALESCE(i.prepared_qty, 0), 3) AS available, "
+        "GROUP_CONCAT(s.location, '、') AS location"
         + from_sql
         + where_sql
         + " GROUP BY i.id"
@@ -154,8 +156,8 @@ def _inventory_page_stats(
     aggregate = conn.execute(
         "SELECT COUNT(*) AS item_count, "
         "COALESCE(SUM(qty), 0) AS total_qty, "
-        "COALESCE(SUM(CASE WHEN qty <= 0 THEN 1 ELSE 0 END), 0) AS zero_stock, "
-        "COALESCE(SUM(CASE WHEN qty > 0 AND low_stock > 0 AND qty <= low_stock "
+        "COALESCE(SUM(CASE WHEN available <= 0 THEN 1 ELSE 0 END), 0) AS zero_stock, "
+        "COALESCE(SUM(CASE WHEN available > 0 AND low_stock > 0 AND available <= low_stock "
         "THEN 1 ELSE 0 END), 0) AS low_stock "
         f"FROM ({grouped_sql}) AS filtered",
         params,
@@ -170,15 +172,16 @@ def _inventory_page_stats(
         return stats
 
     alert_rows = conn.execute(
-        "SELECT id, name, brand, code, unit, low_stock, qty, location "
+        "SELECT id, name, brand, code, unit, low_stock, qty, available, location "
         f"FROM ({grouped_sql}) AS filtered "
-        "WHERE qty <= 0 OR (qty > 0 AND low_stock > 0 AND qty <= low_stock) "
+        "WHERE available <= 0 OR (low_stock > 0 AND available <= low_stock) "
         "ORDER BY name COLLATE NOCASE, id",
         params,
     ).fetchall()
     alert_items = _enrich_alert_items(conn, alert_rows)
-    stats["zero_items"] = [item for item in alert_items if item["qty"] <= 0]
-    stats["low_items"] = [item for item in alert_items if item["qty"] > 0]
+    out_ids = {row["id"] for row in alert_rows if row["available"] <= 0}
+    stats["zero_items"] = [item for item in alert_items if item["id"] in out_ids]
+    stats["low_items"] = [item for item in alert_items if item["id"] not in out_ids]
     return stats
 
 

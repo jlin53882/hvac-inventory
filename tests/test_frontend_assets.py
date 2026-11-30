@@ -3422,7 +3422,7 @@ def test_update_notifications_is_page_scoped_but_stocktake_reminder_is_global():
     # getNotificationSummary 控制 page-scoped stock alerts
     assert "appState.currentTab === 'inventory' || appState.currentTab === 'stocktake'" in notif
     # Kit items checked via getKitStatus
-    assert "getKitStatus(kit).status" in notif
+    assert "isKitInAlert(kit, type)" in notif
     assert "整組缺料" in notif
     # Stocktake reminder is global (not gated by currentTab)
     assert "getStocktakeReminderState" in notif
@@ -3640,6 +3640,49 @@ def test_kit_modal_low_stock_field_matches_single_item_contract():
     assert "toast('警示值不能為負數', 'error')" in modal
     assert modal.count("const lowStock = readKitLowStock();") == 2
     assert modal.count("low_stock: lowStock") == 2
+
+
+def test_kit_card_shows_stock_status_badge_separately_from_material_status():
+    """整組：卡片庫存標籤、KPI 分類、通知與明細清單（位置同卡片、缺貨／低庫存／缺料）。"""
+    script = Path(BASE_DIR) / "tests" / "kit_stock_status_runtime.test.js"
+    result = subprocess.run(["node", str(script)], capture_output=True, text=True, encoding="utf-8", check=False, timeout=30)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "kit stock status runtime contract passed" in result.stdout
+    page = read("static/js/features/kits/page.js")
+    card = page[page.index("function renderKitCard("):]
+    stock_badge = card.index("${renderKitStockStatusBadge(getKitStockStatus(k))}")
+    assert stock_badge < card.index("${renderKitStatusBadge(status.status)}")
+    for label, tone in (("資料異常", "is-shortage"), ("缺貨", "is-shortage"), ("低庫存", "is-insufficient")):
+        assert f"label: '{label}', tone: '{tone}'" in page
+
+
+def test_update_banner_prompts_without_auto_reload():
+    """系統更新提示：版本不同才顯示橫條、可稍後、不自動重新整理、未儲存內容需確認。"""
+    script = Path(BASE_DIR) / "tests" / "version_check_runtime.test.js"
+    result = subprocess.run(["node", str(script)], capture_output=True, text=True, encoding="utf-8", check=False, timeout=30)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "version check runtime contract passed" in result.stdout
+    html = read(INDEX)
+    assert '<meta name="app-version" content="__APP_VERSION__">' in html
+    assert html.index('id="update-banner"') < html.index('id="reminder"')
+    assert "initVersionCheck();" in read("static/js/pages/main.js")
+
+
+def test_app_version_endpoint_matches_served_page(tmp_path, monkeypatch):
+    """/api/version 與主頁內嵌版本一致；資源內容版本改變才改變，建置檔只改 mtime 不算。"""
+    import main as app_main
+    from fastapi.testclient import TestClient
+
+    client = TestClient(app_main.app)
+    page = client.get("/").text
+    version = re.search(r'<meta name="app-version" content="([0-9a-f]{16})">', page).group(1)
+    assert client.get("/api/version").json() == {"version": version}, "公開查詢且與頁面一致"
+    assert app_main._page_version('<script src="/static/dist/assets/main-a.js?v=1">') == \
+        app_main._page_version('<script src="/static/dist/assets/main-a.js?v=2">')
+    assert app_main._page_version('<script src="/static/dist/assets/main-a.js?v=1">') != \
+        app_main._page_version('<script src="/static/dist/assets/main-b.js?v=1">')
+    assert app_main._page_version('<link href="/static/css/a.css?v=1">') != \
+        app_main._page_version('<link href="/static/css/a.css?v=2">')
 
 
 # ========== Sidebar 折疊 ==========
@@ -4162,7 +4205,7 @@ def test_kit_desktop_dashboard_assets_and_existing_actions():
 
 
 def test_kit_dashboard_stats_runtime_uses_component_data():
-    """Node VM：KPI 由實際整組/材料資料計算，缺料與庫存不足分開。"""
+    """Node VM：KPI 由實際整組/材料資料計算；缺貨／低庫存看整組本身，缺料含材料不足。"""
     script = r"""
 const vm = require('vm');
 const { moduleScript } = require('./tests/support/frontend-runtime');
@@ -4171,13 +4214,13 @@ vm.createContext(context);
 vm.runInContext(moduleScript('features/kits/status.js'), context);
 vm.runInContext(moduleScript('features/kits/page.js'), context);
 const kits = [
-  { id: 1, components: [{ item_id: 11, stock: 0, need_qty: 1 }, { item_id: 12, stock: 2, need_qty: 1 }] },
-  { id: 2, components: [{ item_id: 12, stock: 1, need_qty: 2 }] },
-  { id: 3, components: [{ item_id: 13, stock: 2, need_qty: 1 }] },
+  { id: 1, stock_qty: 0, low_stock: 2, components: [{ item_id: 11, stock: 0, need_qty: 1 }, { item_id: 12, stock: 2, need_qty: 1 }] },
+  { id: 2, stock_qty: 2, low_stock: 2, components: [{ item_id: 12, stock: 1, need_qty: 2 }] },
+  { id: 3, stock_qty: 1, prepared_qty: 2, components: [{ item_id: 13, stock: 2, need_qty: 1 }] },
 ];
 const stats = context.getKitDashboardStats(kits);
 if (stats.kitCount !== 3 || stats.materialCount !== 3) throw new Error('kit KPI count mismatch');
-if (stats.shortageCount !== 1 || stats.insufficientCount !== 1) throw new Error('kit status KPI mismatch');
+if (stats.outCount !== 2 || stats.lowCount !== 1 || stats.shortageCount !== 2) throw new Error('kit status KPI mismatch: ' + JSON.stringify(stats));
 if (context.getKitStatus(kits[0]).status !== 'shortage') throw new Error('shortage priority mismatch');
 if (context.getKitStatus(kits[1]).status !== 'insufficient') throw new Error('insufficient status mismatch');
 """
@@ -4394,13 +4437,14 @@ def test_kit_component_table_has_fixed_photo_and_equal_remaining_columns():
     assert '.kit-assembly-actions .kit-action { flex: 1 1 0; min-width: 0;' in css
 
 def test_kit_status_kpis_are_clickable_and_use_existing_status_selector():
-    """整組庫存異常 KPI 必須用既有 getKitStatus selector 開啟明細。"""
+    """整組庫存異常 KPI、通知與明細清單必須共用 isKitInAlert 分類。"""
     js = read(KITS_RENDER_JS)  # issue #39：showKitStatusList / getKitStatus 在 kits/status.js
-    assert 'data-action="kits-status-list" data-type="${card[4]}"' in js
+    assert 'data-action="kits-status-list" data-type="${esc(card.type)}"' in js
     assert 'function showKitStatusList(type)' in js
-    assert "getKitStatus(k).status === validType" in js
-    assert '庫存不足(個)' in js
-    assert '缺料(個)' in js
+    assert "return isKitInAlert(kit, type); })" in js
+    for label, kind in (("缺貨(組)", "out"), ("低庫存(組)", "low"), ("缺料(組)", "shortage")):
+        assert f"label: '{label}'" in js and f"type: '{kind}'" in js
+    assert '庫存不足(個)' not in js and '缺料(個)' not in js
 
 
 def test_stocktake_mobile_table_and_header_keep_columns_readable():
