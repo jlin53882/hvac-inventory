@@ -19,7 +19,6 @@ from app.services.auth import (
     SESSION_COOKIE,
     _check_pw,
     check_ip_rate_limit,
-    IP_FAIL_WINDOW_SEC,
     cleanup_expired,
     clear_ip_fail,
     clear_login_fail,
@@ -89,8 +88,9 @@ def login(body: LoginRequest, request: Request, response: Response):
     存在/不存在/停用帳號一律走同樣的失敗累計與鎖定，且每條路徑都只跑一次 PBKDF2（等時）。"""
     # B4：per-IP 失敗 rate limit（在 per-account 鎖定之前擋下大量嘗試）
     ip = _client_ip(request)
-    if check_ip_rate_limit(ip):
-        raise _too_many_attempts(IP_FAIL_WINDOW_SEC)
+    wait = check_ip_rate_limit(ip)
+    if wait:
+        raise _too_many_attempts(wait)
 
     username = body.username.strip()
     remaining = login_lock_remaining(ip, username)
@@ -186,8 +186,9 @@ def change_my_password(body: ChangePasswordRequest, request: Request, user: dict
     日後 admin 可在權限頁個別開放某帳號自行改密碼（P5 開關）。"""
     # 改密碼也套 per-IP rate limit（2026-08-12 補）：持有效 session 者不可無限試舊密碼
     ip = _client_ip(request)
-    if check_ip_rate_limit(ip):
-        raise _too_many_attempts(IP_FAIL_WINDOW_SEC)
+    wait = check_ip_rate_limit(ip)
+    if wait:
+        raise _too_many_attempts(wait)
     if body.new_password == body.old_password:
         raise HTTPException(status_code=400, detail="新密碼不能與原密碼相同")
     _check_pw(body.new_password)

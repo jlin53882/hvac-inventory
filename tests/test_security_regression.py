@@ -387,14 +387,15 @@ def test_stocktake_non_dict_rejected(client):
 
 
 def test_change_password_rate_limited(client):
-    """改密碼端點套 per-IP rate limit：連續錯舊密碼超過上限 → 429。"""
-    from app.services.auth import clear_ip_fail
+    """改密碼端點套 per-來源 rate limit：連續錯舊密碼達上限 → 429（帶 Retry-After）。"""
+    from app.services.auth import IP_FAIL_MAX, clear_ip_fail
     try:
-        for i in range(10):
+        for i in range(IP_FAIL_MAX):
             r = client.put("/api/auth/password", json={"old_password": "WrongPass1", "new_password": "NewPass123"})
             assert r.status_code == 400, f"第 {i+1} 次錯誤舊密碼應 400，卻 {r.status_code}"
         r = client.put("/api/auth/password", json={"old_password": "WrongPass1", "new_password": "NewPass123"})
         assert r.status_code == 429, f"超過上限應 429，卻 {r.status_code}: {r.text}"
+        assert int(r.headers["retry-after"]) > 0
     finally:
         clear_ip_fail("testclient")
 

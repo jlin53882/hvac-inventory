@@ -846,7 +846,8 @@ def test_ip_rate_limit_429_has_retry_after(admin_client):
             r = c.post("/api/auth/login", json={"username": f"nobody{i}", "password": "Wrong999"})
             codes.append(r.status_code)
     assert codes[-1] == 429
-    assert r.headers["retry-after"] == str(IP_FAIL_WINDOW_SEC)
+    retry = int(r.headers["retry-after"])
+    assert IP_FAIL_WINDOW_SEC - 30 <= retry <= IP_FAIL_WINDOW_SEC  # 等於最舊一筆失敗過期的剩餘秒數
 
 
 def test_lockout_does_not_lock_other_sources(admin_client):
@@ -878,10 +879,11 @@ def test_lockout_expires_after_window(monkeypatch):
     for _ in range(svc.MAX_FAILED):
         svc.record_login_fail("10.0.0.9", "Admin ")
     assert svc.login_lock_remaining("10.0.0.9", "admin") > 0   # 大小寫/空白變體共用同一鍵
-    assert svc.login_lock_remaining("10.0.0.10", "admin") == 0  # 其他 IP 不受影響
+    assert svc.login_lock_remaining("10.0.0.77", "admin") > 0   # R1：同 /24 輪換 IP 共用鎖定
+    assert svc.login_lock_remaining("10.0.1.10", "admin") == 0  # 其他網段不受影響
     now[0] += svc.LOCK_MINUTES * 60 + 1
     assert svc.login_lock_remaining("10.0.0.9", "admin") == 0
-    assert ("10.0.0.9", "admin") not in svc._login_locked_until
+    assert ("10.0.0.0/24", "admin") not in svc._login_locked_until
 
 
 def test_login_fail_records_are_pruned(monkeypatch):
@@ -890,10 +892,10 @@ def test_login_fail_records_are_pruned(monkeypatch):
     now = [3_000_000.0]
     monkeypatch.setattr(svc.time, "time", lambda: now[0])
     for i in range(svc.LOGIN_FAIL_PRUNE_THRESHOLD + 1):
-        svc.record_login_fail(f"10.2.{i // 256}.{i % 256}", "x")
+        svc.record_login_fail(f"10.{i // 256}.{i % 256}.1", "x")
     now[0] += svc.LOCK_MINUTES * 60 + 1
     svc.record_login_fail("10.9.9.9", "x")
-    assert list(svc._login_fail_times) == [("10.9.9.9", "x")]
+    assert list(svc._login_fail_times) == [("10.9.9.0/24", "x")]
 
 
 def test_lockout_timing_paths_run_one_pbkdf2_each(admin_client, monkeypatch):
@@ -971,10 +973,90 @@ def test_ip_fail_records_are_pruned(monkeypatch):
     monkeypatch.setattr(svc, "_ip_fail_times", {})
     now = [1_000_000.0]
     monkeypatch.setattr(svc.time, "time", lambda: now[0])
-    assert svc.check_ip_rate_limit("10.0.0.1") is False
-    assert "10.0.0.1" not in svc._ip_fail_times
+    assert svc.check_ip_rate_limit("10.0.0.1") == 0
+    assert "10.0.0.0/24" not in svc._ip_fail_times
     for i in range(svc.IP_FAIL_PRUNE_THRESHOLD + 1):
-        svc.record_ip_fail(f"10.1.{i // 256}.{i % 256}")
+        svc.record_ip_fail(f"10.{i // 256}.{i % 256}.1")
     now[0] += svc.IP_FAIL_WINDOW_SEC + 1
     svc.record_ip_fail("10.9.9.9")
-    assert list(svc._ip_fail_times) == ["10.9.9.9"]
+    assert list(svc._ip_fail_times) == ["10.9.9.0/24"]
+
+
+# ========== R1（2026-12-03 回歸修復）：輪換出口 IP 不得繞過限流 ==========
+
+def _post_from(ip, username, password="Wrong999"):
+    with TestClient(fastapi_app, client=(ip, 50000)) as c:
+        return c.post("/api/auth/login", json={"username": username, "password": password})
+
+
+def test_rotating_ips_same_subnet_still_locked_unknown_user(admin_client):
+    """R1 迴歸鎖：攻擊端每次換同一 /24 的不同出口 IP（正式站實測 160.79.106.144–157），
+    對不存在帳號連續失敗 MAX_FAILED 次後第 MAX_FAILED+1 次必須 429 + Retry-After。"""
+    from app.services.auth import MAX_FAILED
+    codes = []
+    for i in range(MAX_FAILED + 1):
+        r = _post_from(f"160.79.106.{144 + i % 14}", "qa_probe_fake_rotating")
+        codes.append(r.status_code)
+    assert codes == [401] * MAX_FAILED + [429], codes
+    assert int(r.headers["retry-after"]) > 0
+
+
+def test_rotating_ips_same_subnet_existing_user_same_as_unknown(admin_client):
+    """R1：輪換 IP 下，存在帳號與不存在帳號的狀態序列、訊息、Retry-After 有無完全一致（不可列舉）。"""
+    from app.services.auth import MAX_FAILED
+
+    def seq(prefix, name):
+        out = []
+        for i in range(MAX_FAILED + 1):
+            r = _post_from(f"{prefix}.{10 + i}", name)
+            out.append((r.status_code, r.json()["detail"], "retry-after" in r.headers))
+        return out
+
+    real = seq("198.51.100", "admin")
+    fake = seq("203.0.113", "qa_probe_fake_sym")
+    assert real == fake, (real, fake)
+    assert real[-1][0] == 429
+
+
+def test_rotating_ips_many_usernames_hit_subnet_limit(admin_client):
+    """R1 迴歸鎖：同一 /24 輪換 IP 且每次換帳號名稱（噴灑攻擊），達 IP_FAIL_MAX 次後必須 429。"""
+    from app.services.auth import IP_FAIL_MAX
+    codes = []
+    for i in range(IP_FAIL_MAX + 1):
+        r = _post_from(f"160.79.106.{144 + i % 14}", f"spray_{i}")
+        codes.append(r.status_code)
+    assert codes == [401] * IP_FAIL_MAX + [429], codes
+    assert int(r.headers["retry-after"]) > 0
+
+
+def test_subnet_lock_does_not_affect_other_subnets(admin_client):
+    """R1：某網段把 admin 打到鎖定，其他網段仍可用正確密碼登入（無法跨來源鎖死 admin）。"""
+    from app.services.auth import MAX_FAILED
+    for i in range(MAX_FAILED):
+        _post_from(f"160.79.106.{144 + i}", "admin")
+    assert _post_from("160.79.106.200", "admin", "admin123").status_code == 429
+    assert _post_from("192.0.2.5", "admin", "admin123").status_code == 200
+
+
+def test_ip_rate_limit_retry_after_is_exact(monkeypatch):
+    """Retry-After = 最舊一筆（使次數低於上限所需）失敗過期的剩餘秒數；過期後放行。"""
+    import app.services.auth as svc
+    now = [5_000_000.0]
+    monkeypatch.setattr(svc.time, "time", lambda: now[0])
+    for i in range(svc.IP_FAIL_MAX):
+        svc.record_ip_fail(f"192.0.2.{i}")
+        now[0] += 10
+    # 最舊一筆在 t0，現在 = t0 + 10*MAX → 還要等 WINDOW - 10*MAX 秒
+    assert svc.check_ip_rate_limit("192.0.2.250") == svc.IP_FAIL_WINDOW_SEC - 10 * svc.IP_FAIL_MAX
+    now[0] += svc.IP_FAIL_WINDOW_SEC - 10 * svc.IP_FAIL_MAX
+    assert svc.check_ip_rate_limit("192.0.2.250") == 0
+
+
+def test_rate_key_groups_by_subnet():
+    """限流鍵：IPv4 /24、IPv6 /64、IPv4-mapped IPv6 歸回 IPv4；非 IP 字串原樣。"""
+    from app.services.auth import _rate_key
+    assert _rate_key("160.79.106.144") == _rate_key("160.79.106.157") == "160.79.106.0/24"
+    assert _rate_key("160.79.107.1") != _rate_key("160.79.106.1")
+    assert _rate_key("2001:db8:1:2::5") == _rate_key("2001:db8:1:2:ffff::1") == "2001:db8:1:2::/64"
+    assert _rate_key("::ffff:160.79.106.150") == "160.79.106.0/24"
+    assert _rate_key("testclient") == "testclient"

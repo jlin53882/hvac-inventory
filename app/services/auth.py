@@ -11,6 +11,7 @@
 Session cookie：前端持 raw token；DB 只存 sha256(token)（外洩不可重放）
 """
 import hashlib
+import ipaddress
 import re
 import secrets
 import sqlite3
@@ -31,26 +32,43 @@ PBKDF2_ITERATIONS = 600_000
 # session cookie 名稱
 SESSION_COOKIE = "hvac_session"
 SESSION_DAYS = 7          # session 有效天數
-MAX_FAILED = 5            # 同一 (IP, 帳號) 在 LOCK_MINUTES 視窗內失敗幾次鎖定
+MAX_FAILED = 5            # 同一 (來源網段, 帳號) 在 LOCK_MINUTES 視窗內失敗幾次鎖定
 LOCK_MINUTES = 15         # 失敗觀察窗與鎖定時長（分鐘）
 
-# B4：per-IP 登入失敗 rate limit（補 per-account 鎖定之外的 DoS / 分散嘗試防護）
-IP_FAIL_WINDOW_SEC = 60   # 觀察窗（秒）
-IP_FAIL_MAX = 10          # 視窗內失敗次數上限（超過 → 429）
-# 純 in-memory：單機部署夠用；成功登入即清空該 IP；重啟自動歸零
+# B4：per-來源 登入失敗 rate limit（補 per-account 鎖定之外的 DoS / 分散嘗試防護）
+# R1（2026-12-03 回歸修復）：正式站實測攻擊端從輪換出口 IP 池（同一 /24 內十多個 IP）送出，
+# 單一 IP 計數永遠達不到門檻 → 計數鍵改為網段（IPv4 /24、IPv6 /64，見 _rate_key），觀察窗拉長為 15 分鐘。
+IP_FAIL_WINDOW_SEC = 15 * 60   # 觀察窗（秒）
+IP_FAIL_MAX = 20               # 同一來源網段在視窗內的失敗次數上限（達到 → 429）
+RATE_KEY_PREFIX_V4 = 24        # 來源網段：IPv4 前綴長度
+RATE_KEY_PREFIX_V6 = 64        # 來源網段：IPv6 前綴長度
+# 純 in-memory：單機部署夠用；成功登入即清空該網段；重啟自動歸零
 _ip_fail_times: dict = {}
 # 同步路由跑在 threadpool，多個請求會同時「讀出 list → 過濾 → 寫回」；沒有鎖會少算失敗次數
 _ip_fail_lock = threading.Lock()
 IP_FAIL_PRUNE_THRESHOLD = 256   # 紀錄的 IP 數超過此值時，順手清掉觀察窗外的過期 IP（防記憶體無限成長）
 
-# 2026-12-03 安全修復 F1/F2：帳號層級鎖定改為以「(來源 IP, 送出的帳號名稱)」為鍵、存在記憶體。
+# 2026-12-03 安全修復 F1/F2：帳號層級鎖定改為以「(來源網段, 送出的帳號名稱)」為鍵、存在記憶體。
 # - 不論帳號是否存在都累計並套用同樣門檻 → 429 不再洩漏帳號存在（F1 帳號列舉）
-# - 綁定來源 IP → 匿名者無法從自己的 IP 把別人（含 admin）的帳號鎖死在所有來源（F2 DoS）
+# - 綁定來源網段 → 匿名者無法從自己的網段把別人（含 admin）的帳號鎖死在所有來源（F2 DoS）
 # 原本寫在 users.locked_until 的 DB 鎖定不再判斷；舊資料殘留的 locked_until 不影響登入，下次成功登入時歸零。
 _login_fail_times: dict = {}      # (ip, username) -> [失敗時間戳...]
 _login_locked_until: dict = {}    # (ip, username) -> 解鎖時間戳
 _login_fail_lock = threading.Lock()
 LOGIN_FAIL_PRUNE_THRESHOLD = 1024  # 紀錄筆數超過此值時清掉已過期的鍵（防記憶體無限成長）
+
+
+def _rate_key(ip: str) -> str:
+    """限流鍵：把來源 IP 收斂成網段（IPv4 /24、IPv6 /64），防攻擊者輪換同網段出口 IP 繞過計數。
+    無法解析的值（如測試用 "testclient"、"unknown"）原樣使用。"""
+    try:
+        addr = ipaddress.ip_address(ip)
+    except ValueError:
+        return ip
+    if addr.version == 6 and addr.ipv4_mapped:
+        addr = addr.ipv4_mapped
+    prefix = RATE_KEY_PREFIX_V4 if addr.version == 4 else RATE_KEY_PREFIX_V6
+    return str(ipaddress.ip_network(f"{addr}/{prefix}", strict=False))
 
 
 def _prune_ip_fails(now: float) -> None:
@@ -59,38 +77,42 @@ def _prune_ip_fails(now: float) -> None:
         _ip_fail_times.pop(ip, None)
 
 
-def check_ip_rate_limit(ip: str) -> bool:
-    """該 IP 是否已超過失敗次數上限（True = 應拒絕）"""
+def check_ip_rate_limit(ip: str) -> int:
+    """該來源網段是否已達失敗上限：回傳需等待的秒數（0 = 放行），供 429 Retry-After 使用。
+    滑動視窗：要等到最舊的幾筆失敗過期、使視窗內次數低於上限為止。"""
+    key = _rate_key(ip)
     now = time.time()
     with _ip_fail_lock:
-        times = [t for t in _ip_fail_times.get(ip, []) if now - t < IP_FAIL_WINDOW_SEC]
+        times = [t for t in _ip_fail_times.get(key, []) if now - t < IP_FAIL_WINDOW_SEC]
         if times:
-            _ip_fail_times[ip] = times
+            _ip_fail_times[key] = times
         else:
-            _ip_fail_times.pop(ip, None)   # 不為從未失敗/已過期的 IP 保留空紀錄
-        return len(times) >= IP_FAIL_MAX
+            _ip_fail_times.pop(key, None)   # 不為從未失敗/已過期的來源保留空紀錄
+        if len(times) < IP_FAIL_MAX:
+            return 0
+        return max(1, int(times[-IP_FAIL_MAX] + IP_FAIL_WINDOW_SEC - now + 0.999))
 
 
 def record_ip_fail(ip: str) -> None:
-    """記錄一次該 IP 的登入失敗"""
+    """記錄一次該來源網段的登入失敗"""
     now = time.time()
     with _ip_fail_lock:
         if len(_ip_fail_times) > IP_FAIL_PRUNE_THRESHOLD:
             _prune_ip_fails(now)
-        _ip_fail_times.setdefault(ip, []).append(now)
+        _ip_fail_times.setdefault(_rate_key(ip), []).append(now)
 
 
 def clear_ip_fail(ip: str) -> None:
-    """登入成功 → 清空該 IP 的失敗記錄"""
+    """登入成功 → 清空該來源網段的失敗記錄"""
     with _ip_fail_lock:
-        _ip_fail_times.pop(ip, None)
+        _ip_fail_times.pop(_rate_key(ip), None)
 
 # ---------- 密碼處理 ----------
 
 
 def _login_key(ip: str, username: str) -> tuple:
-    """鎖定鍵：來源 IP + 正規化帳號名稱（strip + casefold，防大小寫變體繞過）。"""
-    return (ip, (username or "").strip().casefold())
+    """鎖定鍵：來源網段 + 正規化帳號名稱（strip + casefold，防大小寫變體繞過）。"""
+    return (_rate_key(ip), (username or "").strip().casefold())
 
 
 def _prune_login_fails(now: float) -> None:

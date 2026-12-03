@@ -139,8 +139,8 @@ def test_ip_rate_limit_is_consistent_under_concurrency():
     for t in threads:
         t.join()
     try:
-        assert len(auth._ip_fail_times[ip]) == workers * per_worker
-        assert auth.check_ip_rate_limit(ip) is True
+        assert len(auth._ip_fail_times[auth._rate_key(ip)]) == workers * per_worker
+        assert auth.check_ip_rate_limit(ip) > 0
     finally:
         auth.clear_ip_fail(ip)
 
