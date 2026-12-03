@@ -780,7 +780,8 @@ class _TaipeiClockDatetime:
 
 
 def test_account_lock_effective_on_taipei_clock(admin_client, monkeypatch):
-    """連錯 MAX_FAILED 次後，即使主機時鐘為 UTC+8，正確密碼也應回 429（鎖定生效）。"""
+    """連錯 MAX_FAILED 次後，即使主機時鐘為 UTC+8，正確密碼也應回 429（鎖定生效）。
+    2026-12-03：鎖定改為記憶體 per-(IP, 帳號)，以 time.time() 計時，不受本地時區影響。"""
     import app.services.auth as svc
     from app.services.auth import MAX_FAILED, clear_ip_fail
     monkeypatch.setattr(svc, "datetime", type("TaipeiDatetime", (_TaipeiClockDatetime,), {}))
@@ -797,6 +798,151 @@ def test_account_lock_effective_on_taipei_clock(admin_client, monkeypatch):
             assert r.status_code == 429, r.text
     finally:
         clear_ip_fail("testclient")
+
+
+# ========== 2026-12-03 安全修復 F1/F2：鎖定不洩漏帳號存在、不能跨來源鎖死他人 ==========
+
+def _fail_sequence(client, username, n):
+    from app.services.auth import clear_ip_fail
+    out = []
+    for _ in range(n):
+        clear_ip_fail("testclient")  # 排除 per-IP 視窗干擾，只看 per-(IP, 帳號) 鎖定
+        r = client.post("/api/auth/login", json={"username": username, "password": "Wrong999"})
+        out.append((r.status_code, r.json().get("detail"), "retry-after" in r.headers))
+    return out
+
+
+def test_lockout_same_for_existing_and_unknown_user(admin_client):
+    """F1：存在與不存在帳號連錯 MAX_FAILED+1 次，狀態碼/訊息/標頭序列完全相同（無法列舉帳號）。"""
+    from app.services.auth import MAX_FAILED
+    admin_client.post("/api/users", json={
+        "username": "realuser", "password": "Real1234", "display_name": "R", "role": "user",
+    })
+    with TestClient(fastapi_app) as c:
+        real = _fail_sequence(c, "realuser", MAX_FAILED + 1)
+        fake = _fail_sequence(c, "qa_probe_fake_xyz", MAX_FAILED + 1)
+    assert real == fake, (real, fake)
+    assert [code for code, _, _ in real] == [401] * MAX_FAILED + [429]
+    assert real[-1] == (429, "嘗試次數過多，請稍後再試", True)
+
+
+def test_lockout_429_has_retry_after(admin_client):
+    """F1/F2：鎖定 429 帶 Retry-After（秒，約 LOCK_MINUTES 分鐘）。"""
+    from app.services.auth import LOCK_MINUTES, MAX_FAILED
+    with TestClient(fastapi_app) as c:
+        _fail_sequence(c, "admin", MAX_FAILED)
+        r = c.post("/api/auth/login", json={"username": "admin", "password": "admin123"})
+    assert r.status_code == 429
+    retry = int(r.headers["retry-after"])
+    assert 0 < retry <= LOCK_MINUTES * 60
+
+
+def test_ip_rate_limit_429_has_retry_after(admin_client):
+    """per-IP rate limit 的 429 也帶 Retry-After。"""
+    from app.services.auth import IP_FAIL_MAX, IP_FAIL_WINDOW_SEC
+    with TestClient(fastapi_app) as c:
+        codes = []
+        for i in range(IP_FAIL_MAX + 1):
+            r = c.post("/api/auth/login", json={"username": f"nobody{i}", "password": "Wrong999"})
+            codes.append(r.status_code)
+    assert codes[-1] == 429
+    assert r.headers["retry-after"] == str(IP_FAIL_WINDOW_SEC)
+
+
+def test_lockout_does_not_lock_other_sources(admin_client):
+    """F2：某來源把 admin 打到鎖定，其他來源 IP 仍可用正確密碼登入（無法跨來源鎖死他人）。"""
+    from app.services.auth import MAX_FAILED
+    with TestClient(fastapi_app) as attacker:
+        _fail_sequence(attacker, "admin", MAX_FAILED)
+        assert attacker.post("/api/auth/login", json={"username": "admin", "password": "admin123"}).status_code == 429
+    with TestClient(fastapi_app, client=("198.51.100.7", 50000)) as other:
+        r = other.post("/api/auth/login", json={"username": "admin", "password": "admin123"})
+    assert r.status_code == 200, r.text
+
+
+def test_correct_password_before_threshold_logs_in_and_resets(admin_client):
+    """達門檻前正確密碼仍可登入，且成功後計數歸零（之後要重新累積 MAX_FAILED 次才鎖）。"""
+    from app.services.auth import MAX_FAILED
+    with TestClient(fastapi_app) as c:
+        _fail_sequence(c, "admin", MAX_FAILED - 1)
+        assert c.post("/api/auth/login", json={"username": "admin", "password": "admin123"}).status_code == 200
+        seq = _fail_sequence(c, "admin", MAX_FAILED - 1)
+    assert all(code == 401 for code, _, _ in seq)
+
+
+def test_lockout_expires_after_window(monkeypatch):
+    """鎖定視窗過後自動解鎖（純函式層級，以假時鐘驗證）。"""
+    import app.services.auth as svc
+    now = [2_000_000.0]
+    monkeypatch.setattr(svc.time, "time", lambda: now[0])
+    for _ in range(svc.MAX_FAILED):
+        svc.record_login_fail("10.0.0.9", "Admin ")
+    assert svc.login_lock_remaining("10.0.0.9", "admin") > 0   # 大小寫/空白變體共用同一鍵
+    assert svc.login_lock_remaining("10.0.0.10", "admin") == 0  # 其他 IP 不受影響
+    now[0] += svc.LOCK_MINUTES * 60 + 1
+    assert svc.login_lock_remaining("10.0.0.9", "admin") == 0
+    assert ("10.0.0.9", "admin") not in svc._login_locked_until
+
+
+def test_login_fail_records_are_pruned(monkeypatch):
+    """per-(IP, 帳號) 紀錄超過門檻時清掉過期鍵，防記憶體無限成長。"""
+    import app.services.auth as svc
+    now = [3_000_000.0]
+    monkeypatch.setattr(svc.time, "time", lambda: now[0])
+    for i in range(svc.LOGIN_FAIL_PRUNE_THRESHOLD + 1):
+        svc.record_login_fail(f"10.2.{i // 256}.{i % 256}", "x")
+    now[0] += svc.LOCK_MINUTES * 60 + 1
+    svc.record_login_fail("10.9.9.9", "x")
+    assert list(svc._login_fail_times) == [("10.9.9.9", "x")]
+
+
+def test_lockout_timing_paths_run_one_pbkdf2_each(admin_client, monkeypatch):
+    """F1 時序：存在帳號（錯密碼）、不存在帳號、鎖定中、停用帳號，每條路徑都恰好跑一次 PBKDF2。"""
+    import app.services.auth as svc
+    import app.routes.auth as routes
+    from app.services.auth import MAX_FAILED, clear_ip_fail
+    admin_client.post("/api/users", json={
+        "username": "offuser", "password": "Off12345", "display_name": "O", "role": "user",
+    })
+    uid = admin_client.get("/api/users").json()
+    uid = next(u["id"] for u in (uid if isinstance(uid, list) else uid["users"]) if u["username"] == "offuser")
+    assert admin_client.put(f"/api/users/{uid}", json={"is_active": False}).status_code == 200
+    calls = []
+    orig = svc.verify_password
+
+    def spy(pw, stored):
+        calls.append(1)
+        return orig(pw, stored)
+
+    monkeypatch.setattr(svc, "verify_password", spy)
+    monkeypatch.setattr(routes, "verify_password", spy)
+    with TestClient(fastapi_app) as c:
+        for name in ("admin", "nobody_here", "offuser"):
+            calls.clear()
+            clear_ip_fail("testclient")
+            r = c.post("/api/auth/login", json={"username": name, "password": "Wrong999"})
+            assert r.status_code == 401, (name, r.text)
+            assert len(calls) == 1, name
+        _fail_sequence(c, "admin", MAX_FAILED)
+        calls.clear()
+        clear_ip_fail("testclient")
+        assert c.post("/api/auth/login", json={"username": "admin", "password": "x"}).status_code == 429
+        assert len(calls) == 1
+
+
+def test_disabled_account_wrong_password_is_generic_401(admin_client):
+    """停用帳號：錯密碼回一般 401（不揭露停用狀態）；正確密碼才回 403。"""
+    admin_client.post("/api/users", json={
+        "username": "offuser2", "password": "Off12345", "display_name": "O", "role": "user",
+    })
+    body = admin_client.get("/api/users").json()
+    uid = next(u["id"] for u in (body if isinstance(body, list) else body["users"]) if u["username"] == "offuser2")
+    assert admin_client.put(f"/api/users/{uid}", json={"is_active": False}).status_code == 200
+    with TestClient(fastapi_app) as c:
+        r = c.post("/api/auth/login", json={"username": "offuser2", "password": "Wrong999"})
+        assert (r.status_code, r.json()["detail"]) == (401, "帳號或密碼錯誤")
+        r = c.post("/api/auth/login", json={"username": "offuser2", "password": "Off12345"})
+        assert r.status_code == 403
 
 
 def test_session_expiry_stored_in_utc(admin_client, monkeypatch):

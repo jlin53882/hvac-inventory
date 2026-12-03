@@ -19,8 +19,10 @@ from app.services.auth import (
     SESSION_COOKIE,
     _check_pw,
     check_ip_rate_limit,
+    IP_FAIL_WINDOW_SEC,
     cleanup_expired,
     clear_ip_fail,
+    clear_login_fail,
     create_session,
     delete_session,
     dummy_verify,
@@ -29,8 +31,9 @@ from app.services.auth import (
     get_session_user,
     get_user_page_visibility,
     get_user_by_username,
-    is_locked,
+    login_lock_remaining,
     record_ip_fail,
+    record_login_fail,
     require_perm,
     update_failed_attempts,
     verify_password,
@@ -68,40 +71,60 @@ def _is_https(request: Request) -> bool:
     return request.url.scheme == "https"
 
 
+def _too_many_attempts(retry_after: int) -> HTTPException:
+    """429：統一訊息 + Retry-After（秒），存在/不存在帳號回應形狀相同。"""
+    return HTTPException(
+        status_code=429,
+        detail="嘗試次數過多，請稍後再試",
+        headers={"Retry-After": str(max(1, int(retry_after)))},
+    )
+
+
 # ---------- API ----------
 @router.post("/login")
 def login(body: LoginRequest, request: Request, response: Response):
-    """帳密登入：成功 → Set-Cookie httponly session；失敗 401；鎖定 429"""
+    """帳密登入：成功 → Set-Cookie httponly session；失敗 401；鎖定 429（帶 Retry-After）
+
+    2026-12-03 安全修復 F1/F2：鎖定判斷移到「查使用者」之前，以 (IP, 帳號名稱) 為鍵，
+    存在/不存在/停用帳號一律走同樣的失敗累計與鎖定，且每條路徑都只跑一次 PBKDF2（等時）。"""
     # B4：per-IP 失敗 rate limit（在 per-account 鎖定之前擋下大量嘗試）
     ip = _client_ip(request)
     if check_ip_rate_limit(ip):
-        raise HTTPException(status_code=429, detail="嘗試次數過多，請稍後再試")
+        raise _too_many_attempts(IP_FAIL_WINDOW_SEC)
+
+    username = body.username.strip()
+    remaining = login_lock_remaining(ip, username)
+    if remaining:
+        dummy_verify(body.password)  # 鎖定分支也跑同成本 PBKDF2，防 timing 側通道
+        record_ip_fail(ip)
+        raise _too_many_attempts(remaining)
+
+    def _fail() -> HTTPException:
+        """登入失敗：per-IP 與 per-(IP, 帳號) 都計一次，回統一 401。"""
+        record_ip_fail(ip)
+        record_login_fail(ip, username)
+        return HTTPException(status_code=401, detail="帳號或密碼錯誤")
 
     with db_session() as conn:
         cleanup_expired(conn)
-        row = get_user_by_username(conn, body.username.strip())
+        row = get_user_by_username(conn, username)
         if row is None:
             dummy_verify(body.password)  # H3a：定時比較，防帳號列舉
-            record_ip_fail(ip)           # H3a：不存在帳號也計 rate limit（防帳號探測）
-            raise HTTPException(status_code=401, detail="帳號或密碼錯誤")
-
-        if not row["is_active"]:
-            dummy_verify(body.password)  # 停用分支也跑同成本 PBKDF2——防 timing 洩漏帳號狀態
-            record_ip_fail(ip)
-            raise HTTPException(status_code=403, detail="帳號已被停用，請聯絡管理員")
-
-        if is_locked(row):
-            dummy_verify(body.password)  # 鎖定分支同上（dummy_verify 只 cover「不存在」分支是修一半）
-            record_ip_fail(ip)
-            raise HTTPException(status_code=429, detail="嘗試次數過多，請稍後再試")
+            raise _fail()
 
         ok = verify_password(body.password, row["password_hash"])
+        if not row["is_active"]:
+            # 停用帳號：密碼正確才揭露「已停用」，否則與一般失敗相同（防列舉停用帳號）
+            if ok:
+                raise HTTPException(status_code=403, detail="帳號已被停用，請聯絡管理員")
+            raise _fail()
+
         update_failed_attempts(conn, row["id"], success=ok)
         if not ok:
-            record_ip_fail(ip)
-            raise HTTPException(status_code=401, detail="帳號或密碼錯誤")
+            raise _fail()
 
         clear_ip_fail(ip)
+        clear_login_fail(ip, username)
         token = create_session(conn, row["id"])
 
     # B5：外網 tunnel（X-Forwarded-Proto: https）或直連 https 才設 secure flag；
@@ -164,7 +187,7 @@ def change_my_password(body: ChangePasswordRequest, request: Request, user: dict
     # 改密碼也套 per-IP rate limit（2026-08-12 補）：持有效 session 者不可無限試舊密碼
     ip = _client_ip(request)
     if check_ip_rate_limit(ip):
-        raise HTTPException(status_code=429, detail="嘗試次數過多，請稍後再試")
+        raise _too_many_attempts(IP_FAIL_WINDOW_SEC)
     if body.new_password == body.old_password:
         raise HTTPException(status_code=400, detail="新密碼不能與原密碼相同")
     _check_pw(body.new_password)

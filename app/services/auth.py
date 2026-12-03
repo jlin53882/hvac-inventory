@@ -5,7 +5,7 @@
 - hash_password / verify_password：PBKDF2-HMAC-SHA256（標準庫 hashlib，零套件）
 - create_session / get_session_user / delete_session：session 生命週期
 - get_current_user / get_current_admin：FastAPI dependency（全 API 上鎖用）
-- 暴力破解防護：failed_attempts / locked_until
+- 暴力破解防護：per-IP rate limit + per-(IP, 帳號) 鎖定（記憶體，存在/不存在帳號行為一致）
 
 密碼格式：pbkdf2$<iterations>$<salt_hex>$<hash_hex>
 Session cookie：前端持 raw token；DB 只存 sha256(token)（外洩不可重放）
@@ -31,8 +31,8 @@ PBKDF2_ITERATIONS = 600_000
 # session cookie 名稱
 SESSION_COOKIE = "hvac_session"
 SESSION_DAYS = 7          # session 有效天數
-MAX_FAILED = 5            # 連續失敗幾次鎖定
-LOCK_MINUTES = 15         # 鎖定幾分鐘
+MAX_FAILED = 5            # 同一 (IP, 帳號) 在 LOCK_MINUTES 視窗內失敗幾次鎖定
+LOCK_MINUTES = 15         # 失敗觀察窗與鎖定時長（分鐘）
 
 # B4：per-IP 登入失敗 rate limit（補 per-account 鎖定之外的 DoS / 分散嘗試防護）
 IP_FAIL_WINDOW_SEC = 60   # 觀察窗（秒）
@@ -42,6 +42,15 @@ _ip_fail_times: dict = {}
 # 同步路由跑在 threadpool，多個請求會同時「讀出 list → 過濾 → 寫回」；沒有鎖會少算失敗次數
 _ip_fail_lock = threading.Lock()
 IP_FAIL_PRUNE_THRESHOLD = 256   # 紀錄的 IP 數超過此值時，順手清掉觀察窗外的過期 IP（防記憶體無限成長）
+
+# 2026-12-03 安全修復 F1/F2：帳號層級鎖定改為以「(來源 IP, 送出的帳號名稱)」為鍵、存在記憶體。
+# - 不論帳號是否存在都累計並套用同樣門檻 → 429 不再洩漏帳號存在（F1 帳號列舉）
+# - 綁定來源 IP → 匿名者無法從自己的 IP 把別人（含 admin）的帳號鎖死在所有來源（F2 DoS）
+# 原本寫在 users.locked_until 的 DB 鎖定不再判斷；舊資料殘留的 locked_until 不影響登入，下次成功登入時歸零。
+_login_fail_times: dict = {}      # (ip, username) -> [失敗時間戳...]
+_login_locked_until: dict = {}    # (ip, username) -> 解鎖時間戳
+_login_fail_lock = threading.Lock()
+LOGIN_FAIL_PRUNE_THRESHOLD = 1024  # 紀錄筆數超過此值時清掉已過期的鍵（防記憶體無限成長）
 
 
 def _prune_ip_fails(now: float) -> None:
@@ -77,6 +86,60 @@ def clear_ip_fail(ip: str) -> None:
         _ip_fail_times.pop(ip, None)
 
 # ---------- 密碼處理 ----------
+
+
+def _login_key(ip: str, username: str) -> tuple:
+    """鎖定鍵：來源 IP + 正規化帳號名稱（strip + casefold，防大小寫變體繞過）。"""
+    return (ip, (username or "").strip().casefold())
+
+
+def _prune_login_fails(now: float) -> None:
+    """移除已過期的失敗/鎖定紀錄（呼叫端須已持有 _login_fail_lock）。"""
+    window = LOCK_MINUTES * 60
+    for key in [k for k, until in _login_locked_until.items() if until <= now]:
+        _login_locked_until.pop(key, None)
+    for key in [k for k, times in _login_fail_times.items() if not times or now - times[-1] >= window]:
+        _login_fail_times.pop(key, None)
+
+
+def login_lock_remaining(ip: str, username: str) -> int:
+    """(IP, 帳號) 目前剩餘鎖定秒數；未鎖定回 0。帳號存在與否行為一致。"""
+    key = _login_key(ip, username)
+    now = time.time()
+    with _login_fail_lock:
+        until = _login_locked_until.get(key)
+        if until is None:
+            return 0
+        if until <= now:
+            _login_locked_until.pop(key, None)
+            _login_fail_times.pop(key, None)
+            return 0
+        return max(1, int(until - now + 0.999))
+
+
+def record_login_fail(ip: str, username: str) -> None:
+    """記一次 (IP, 帳號) 登入失敗；視窗內達 MAX_FAILED 次即鎖定 LOCK_MINUTES 分鐘。"""
+    key = _login_key(ip, username)
+    now = time.time()
+    window = LOCK_MINUTES * 60
+    with _login_fail_lock:
+        if len(_login_fail_times) + len(_login_locked_until) > LOGIN_FAIL_PRUNE_THRESHOLD:
+            _prune_login_fails(now)
+        times = [t for t in _login_fail_times.get(key, []) if now - t < window]
+        times.append(now)
+        if len(times) >= MAX_FAILED:
+            _login_locked_until[key] = now + window
+            _login_fail_times.pop(key, None)
+        else:
+            _login_fail_times[key] = times
+
+
+def clear_login_fail(ip: str, username: str) -> None:
+    """成功登入：清除該 (IP, 帳號) 的失敗與鎖定紀錄。"""
+    key = _login_key(ip, username)
+    with _login_fail_lock:
+        _login_fail_times.pop(key, None)
+        _login_locked_until.pop(key, None)
 
 
 def hash_password(password: str) -> str:
@@ -149,34 +212,20 @@ def init_admin_if_missing(conn: sqlite3.Connection) -> None:
 
 
 def update_failed_attempts(conn: sqlite3.Connection, user_id: int, success: bool) -> None:
-    """登入失敗 +1 並在達標時加鎖；成功則歸零"""
+    """DB 失敗計數僅供稽核（不再據此鎖定，鎖定改由 record_login_fail 處理）；
+    成功則歸零並清掉舊版殘留的 locked_until。"""
     if success:
         conn.execute(
             "UPDATE users SET failed_attempts = 0, locked_until = NULL WHERE id = ?", (user_id,)
         )
     else:
-        conn.execute(
-            """UPDATE users
-               SET failed_attempts = failed_attempts + 1,
-                   locked_until = CASE WHEN failed_attempts + 1 >= ? THEN datetime('now', '+' || ? || ' minutes') ELSE locked_until END
-               WHERE id = ?""",
-            (MAX_FAILED, LOCK_MINUTES, user_id),
-        )
+        conn.execute("UPDATE users SET failed_attempts = failed_attempts + 1 WHERE id = ?", (user_id,))
     conn.commit()
 
 
 def _utc_sql_now(delta: timedelta = timedelta()) -> str:
     """UTC 時間字串（與 SQLite datetime('now') 同格式），供與 DB 內 UTC 欄位比較/寫入。"""
     return (datetime.now(timezone.utc) + delta).strftime("%Y-%m-%d %H:%M:%S")
-
-
-def is_locked(row) -> bool:
-    """檢查是否在鎖定期間（locked_until 未來時間 = 鎖中）。
-    locked_until 由 SQLite datetime('now', ...) 寫入 = UTC，必須與 UTC 比較
-    （2026-09 修正：原本比本地時間，台灣時區下鎖定永遠不生效）。"""
-    if not row["locked_until"]:
-        return False
-    return str(row["locked_until"]) > _utc_sql_now()
 
 
 # ---------- session 生命週期 ----------

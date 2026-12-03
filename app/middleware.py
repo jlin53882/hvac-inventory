@@ -106,6 +106,10 @@ async def cache_control_middleware(request, call_next):
     elif path.startswith("/media/") or path.startswith("/uploads/"):
         # 媒體路徑含 asset id 或 legacy item id；內容替換時由新 asset/path 失效。
         response.headers["Cache-Control"] = "private, max-age=86400"
+    elif path.startswith("/api/") and "cache-control" not in response.headers:
+        # F6（2026-12-03）：API 回應含登入後機敏資料，不讓瀏覽器/中介快取；
+        # 已自訂 Cache-Control 的 API（如 preview）保留原值。
+        response.headers["Cache-Control"] = "no-store"
     return response
 
 
@@ -126,8 +130,9 @@ async def csrf_origin_middleware(request, call_next):
 
 
 async def security_headers_middleware(request, call_next):
-    """回傳附加安全 headers；CSP 保留 'unsafe-inline' 相容既有 inline handler 架構，
-    但限制資源來源為同源（擋外部 script 注入與 XSS 外傳連線）"""
+    """回傳附加安全 headers；CSP script-src 僅允許同源檔案（2026-12-03 F4：頁面已無 inline
+    script / inline handler，移除 'unsafe-inline'；style-src 仍保留 'unsafe-inline' 相容行內樣式），
+    並限制資源來源為同源（擋外部 script 注入與 XSS 外傳連線）。F5：附 HSTS。"""
     response = await call_next(request)
     # PDF/image preview is intentionally embedded by the signed-report modal.
     # Keep the strict site-wide policy for every other response.
@@ -135,6 +140,8 @@ async def security_headers_middleware(request, call_next):
     response.headers["X-Frame-Options"] = "SAMEORIGIN" if is_signed_report_preview else "DENY"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"
+    # F5：HSTS（瀏覽器只在 HTTPS 回應上採用；LAN HTTP 直連會被瀏覽器忽略，不影響本機使用）
+    response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     if is_signed_report_preview:
         # Chrome 內建 PDF 閱讀器在 iframe 內以 chrome-extension:// 載入，
         # 會被 default-src 'self' 的 fallback 擋掉（手機顯示「這項內容已遭到封鎖」）。
@@ -146,7 +153,7 @@ async def security_headers_middleware(request, call_next):
     else:
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; "
-            "script-src 'self' 'unsafe-inline'; "
+            "script-src 'self'; "
             "style-src 'self' 'unsafe-inline'; "
             "img-src 'self' data:; "
             "connect-src 'self'; "

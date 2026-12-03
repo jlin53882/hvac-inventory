@@ -25,6 +25,9 @@ def _reset_process_globals():
 
     with auth._ip_fail_lock:
         auth._ip_fail_times.clear()
+    with auth._login_fail_lock:
+        auth._login_fail_times.clear()
+        auth._login_locked_until.clear()
     photo_store.invalidate_photo_ids_cache()
     yield
 

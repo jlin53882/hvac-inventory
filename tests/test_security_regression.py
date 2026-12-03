@@ -468,3 +468,83 @@ def test_preview_csp_is_frame_ancestors_only_for_pdf_viewer(client):
     other_csp = other.headers["content-security-policy"]
     assert "default-src 'self'" in other_csp
     assert "frame-ancestors 'none'" in other_csp
+
+
+# ========== 2026-12-03 黑箱測試修復：F3/F4/F5/F6 + A2 ==========
+
+def test_api_docs_not_public_by_default(client):
+    """F3：預設（正式）設定下 /openapi.json、/docs、/redoc 都不可讀。"""
+    anon = TestClient(app_main.app)
+    for path in ("/openapi.json", "/docs", "/redoc"):
+        assert anon.get(path).status_code == 404, path
+        assert client.get(path).status_code == 404, path  # 登入後也不提供
+
+
+def test_api_docs_enabled_only_by_env(monkeypatch):
+    """F3：HVAC_API_DOCS=1 才開啟（開發用），預設關閉。"""
+    import app.config as app_config
+    monkeypatch.delenv("HVAC_API_DOCS", raising=False)
+    assert app_config.api_docs_enabled() is False
+    monkeypatch.setenv("HVAC_API_DOCS", "1")
+    assert app_config.api_docs_enabled() is True
+
+
+def test_csp_script_src_disallows_inline(client):
+    """F4：script-src 不含 'unsafe-inline'（style-src 可暫留）。"""
+    csp = client.get("/").headers["content-security-policy"]
+    script_src = next(d for d in csp.split(";") if d.strip().startswith("script-src"))
+    assert "'unsafe-inline'" not in script_src
+    assert script_src.strip() == "script-src 'self'"
+
+
+def test_hsts_header_present(client):
+    """F5：全站回應帶 HSTS。"""
+    for path in ("/", "/health", "/api/auth/me"):
+        assert client.get(path).headers.get("strict-transport-security") == "max-age=31536000; includeSubDomains", path
+
+
+def test_api_responses_not_cached_static_unaffected(client):
+    """F6：/api/* 回應（含 401）一律 no-store；/static、HTML 維持原快取策略。"""
+    anon = TestClient(app_main.app)
+    assert anon.get("/api/auth/me").headers.get("cache-control") == "no-store"
+    assert anon.get("/api/version").headers.get("cache-control") == "no-store"
+    assert client.get("/api/items").headers.get("cache-control") == "no-store"
+    assert client.get("/api/auth/me").headers.get("cache-control") == "no-store"
+    static = client.get("/static/js/pages/main.js")
+    assert static.status_code == 200
+    assert "no-store" not in static.headers.get("cache-control", "")
+    assert client.get("/").headers.get("cache-control") == "no-cache, must-revalidate"
+
+
+def _write_routes():
+    """展開 app 內所有寫入路由（含 include_router 包裝），回傳 [(method, path)]。"""
+    from fastapi.routing import APIRoute
+    out = []
+
+    def walk(routes, prefix=""):
+        for r in routes:
+            inner = getattr(r, "original_router", None)
+            if inner is not None:
+                walk(inner.routes, prefix)
+            elif isinstance(r, APIRoute):
+                for m in sorted(r.methods & {"POST", "PUT", "PATCH", "DELETE"}):
+                    out.append((m, r.path))
+    walk(app_main.app.routes)
+    return out
+
+
+def test_all_write_endpoints_require_auth(client):
+    """A2：未帶 session 呼叫每條寫入端點都必須 401/403（登入/登出除外）。"""
+    routes = _write_routes()
+    assert len(routes) >= 80, f"路由展開異常，只找到 {len(routes)} 條"
+    public = {("POST", "/api/auth/login"), ("POST", "/api/auth/logout")}
+    anon = TestClient(app_main.app)
+    bad = []
+    for method, path in routes:
+        if (method, path) in public:
+            continue
+        url = re.sub(r"\{[^}]+\}", "1", path)
+        status = anon.request(method, url, json={}).status_code
+        if status not in (401, 403):
+            bad.append((method, path, status))
+    assert not bad, f"未登入可觸及的寫入端點: {bad}"

@@ -5606,3 +5606,16 @@ def test_work_progress_export_pure_functions_runtime():
         "起始日與迄止日需同時填寫", "起始日與迄止日需同時填寫", "請輸入關鍵字或日期區間", "", "",
         "起始日期不可晚於迄止日期", 50, 0, 100,
     ]
+
+
+def test_html_pages_have_no_inline_script_for_strict_csp():
+    """F4（2026-12-03）：CSP script-src 已移除 'unsafe-inline'——頁面與 partial 不得出現
+    行內 <script>（無 src）或 on* 事件屬性，否則會被瀏覽器擋下。"""
+    pages = list(Path(STATIC).glob("*.html")) + list((Path(STATIC) / "partials").glob("*.html"))
+    assert pages
+    for page in pages:
+        html = page.read_text(encoding="utf-8")
+        for tag in re.findall(r"<script\b[^>]*>", html, re.I):
+            assert "src=" in tag, f"{page.name} 有行內 script：{tag}"
+        assert not re.search(r"<[^>]+\son[a-z]+\s*=", html, re.I), f"{page.name} 有 on* 行內事件屬性"
+        assert "javascript:" not in html.lower(), f"{page.name} 有 javascript: URL"

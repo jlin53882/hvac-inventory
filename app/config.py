@@ -111,6 +111,12 @@ def stock_snapshot_enabled() -> bool:
     return os.environ.get("HVAC_STOCK_SNAPSHOT") != "0"
 
 
+def api_docs_enabled() -> bool:
+    """/docs、/redoc、/openapi.json 是否公開（2026-12-03 安全修復 F3：預設關閉；
+    開發時設 HVAC_API_DOCS=1 才開啟，避免正式站未登入即可讀全部路由與業務規則）。"""
+    return os.environ.get("HVAC_API_DOCS") == "1"
+
+
 # ---------- Discord Webhook ----------
 DISCORD_WEBHOOK_URL = os.environ.get("DISCORD_WEBHOOK_URL", "")
 GCAL_SYNC_WEBHOOK_URL = os.environ.get("GCAL_SYNC_WEBHOOK_URL", "")

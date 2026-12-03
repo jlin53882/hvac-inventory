@@ -60,7 +60,14 @@ async def lifespan(app: FastAPI):
     logger.info("server shutdown")
 
 # FastAPI 主應用實例（掛載全部路由 + 統一登入保護）
-app = FastAPI(title="庫存管理系統", version="11.0.0", lifespan=lifespan)
+# F3（2026-12-03）：API 文件預設不公開；HVAC_API_DOCS=1 時才掛 /docs、/redoc、/openapi.json
+_docs_on = app_config.api_docs_enabled()
+app = FastAPI(
+    title="庫存管理系統", version="11.0.0", lifespan=lifespan,
+    docs_url="/docs" if _docs_on else None,
+    redoc_url="/redoc" if _docs_on else None,
+    openapi_url="/openapi.json" if _docs_on else None,
+)
 # compresslevel 6：壓縮速度約為 9 的 3 倍，體積只多 ~10%（2026-09 全量品項 2MB JSON 實測 45ms→15ms）
 app.add_middleware(BinarySafeGZipMiddleware, minimum_size=1024, compresslevel=6)
 
