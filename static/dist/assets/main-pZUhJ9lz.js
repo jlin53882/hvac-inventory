@@ -5893,6 +5893,7 @@ function wprHistoryCard(report) {
 var day_exports = /* @__PURE__ */ __exportAll({
 	wprClearSavedSelection: () => wprClearSavedSelection,
 	wprClearSelectedPhotoManage: () => wprClearSelectedPhotoManage,
+	wprForgetReport: () => wprForgetReport,
 	wprLoadDay: () => wprLoadDay,
 	wprRenderJobs: () => wprRenderJobs,
 	wprResetDayData: () => wprResetDayData
@@ -5904,7 +5905,7 @@ var day_exports = /* @__PURE__ */ __exportAll({
 async function wprLoadDay() {
 	var dateInput = document.getElementById("wpr-date");
 	if (!dateInput) return;
-	var dateValue = dateInput.value;
+	var dateValue = workProgressState.wprCurrentDateValue || dateInput.value;
 	var token = workProgressState.wprDayGuard.next();
 	workProgressState.wprDayError = "";
 	if (!workProgressState.wprAppointments.length) {
@@ -5969,12 +5970,26 @@ function wprResetDayData() {
 	if (label) label.textContent = "只看尚未回報";
 }
 /**
-* Clear a selected job that already has a saved report (it is not a draft), keeping real drafts untouched.
+* Drop a deleted report from the per-appointment index right away, so the job list does not wait for a reload to show it as unreported.
+* @param {number} reportId - Deleted report id.
 * @returns {void} Function result.
 */
-function wprClearSavedSelection() {
+function wprForgetReport(reportId) {
+	var byAppointment = workProgressState.wprReportsByAppointment;
+	Object.keys(byAppointment).forEach(function(key) {
+		if (byAppointment[key] && byAppointment[key].id === reportId) delete byAppointment[key];
+	});
+	wprRenderJobs();
+}
+/**
+* Clear a selected job that already has a saved report (it is not a draft), keeping real drafts untouched.
+* @param {number} [onlyReportId] - When given, only clear if the selection is this report.
+* @returns {void} Function result.
+*/
+function wprClearSavedSelection(onlyReportId) {
 	var current = workProgressState.wprCurrentReport;
 	if (!current || !current.id) return;
+	if (onlyReportId !== void 0 && current.id !== onlyReportId) return;
 	workProgressState.wprSelectGuard.invalidate();
 	wprClearSelectedPhotoManage();
 	workProgressState.wprCurrentReport = null;
@@ -6486,6 +6501,8 @@ async function wprDeleteReport(id) {
 			return targetId === "wpr-detail-" + id || targetId === "wpr-selected-report-detail-" + id;
 		});
 		toast("工作進度已刪除", "success");
+		wprClearSavedSelection(id);
+		wprForgetReport(id);
 		wprLoadHistory(1);
 		wprLoadDay();
 		wprLoadKpi();

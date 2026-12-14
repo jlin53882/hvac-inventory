@@ -12,7 +12,8 @@ import { wprClearPhotoManageStates, workProgressState } from './state.js';
 export async function wprLoadDay() {
   var dateInput = document.getElementById('wpr-date');
   if (!dateInput) return;
-  var dateValue = dateInput.value;
+  // 以「已套用的日期」載入：放棄確認窗開著時日期欄可能已被改，不能拿它去載入並覆蓋目前草稿的工作清單。
+  var dateValue = workProgressState.wprCurrentDateValue || dateInput.value;
   var token = workProgressState.wprDayGuard.next();
   workProgressState.wprDayError = '';
   if (!workProgressState.wprAppointments.length) { workProgressState.wprDayLoading = true; wprRenderJobs(); }
@@ -65,12 +66,24 @@ export function wprResetDayData() {
   if (label) label.textContent = '只看尚未回報';
 }
 /**
- * Clear a selected job that already has a saved report (it is not a draft), keeping real drafts untouched.
+ * Drop a deleted report from the per-appointment index right away, so the job list does not wait for a reload to show it as unreported.
+ * @param {number} reportId - Deleted report id.
  * @returns {void} Function result.
  */
-export function wprClearSavedSelection() {
+export function wprForgetReport(reportId) {
+  var byAppointment = workProgressState.wprReportsByAppointment;
+  Object.keys(byAppointment).forEach(function(key) { if (byAppointment[key] && byAppointment[key].id === reportId) delete byAppointment[key]; });
+  wprRenderJobs();
+}
+/**
+ * Clear a selected job that already has a saved report (it is not a draft), keeping real drafts untouched.
+ * @param {number} [onlyReportId] - When given, only clear if the selection is this report.
+ * @returns {void} Function result.
+ */
+export function wprClearSavedSelection(onlyReportId) {
   var current = workProgressState.wprCurrentReport;
   if (!current || !current.id) return;
+  if (onlyReportId !== undefined && current.id !== onlyReportId) return;
   workProgressState.wprSelectGuard.invalidate();
   wprClearSelectedPhotoManage();
   workProgressState.wprCurrentReport = null;

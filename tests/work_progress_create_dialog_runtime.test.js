@@ -180,6 +180,32 @@ async function testReloadFailureKeepsListSoDraftStaysSavable() {
   assert.ok(h.toasts.some((m) => String(m).includes('無法更新當日工作')));
 }
 
+function testDeletedReportLeavesJobListImmediately() {
+  const h = createHarness();
+  seedPreviousDay(h);
+  h.state.wprCurrentReport = { id: 9, appointment_id: 1 };
+  h.sandbox.wprClearSavedSelection(9);
+  h.sandbox.wprForgetReport(9);
+  assert.deepStrictEqual(Object.keys(h.state.wprReportsByAppointment), []);
+  assert.strictEqual(h.state.wprCurrentReport, null);
+  assert.ok(h.elements.get('wpr-job-list').innerHTML.includes('尚未回報'), '刪除後不等重載就顯示尚未回報');
+  const keep = createHarness();
+  seedPreviousDay(keep);
+  keep.state.wprCurrentReport = { id: 10, appointment_id: 1 };
+  keep.sandbox.wprClearSavedSelection(9);
+  assert.notStrictEqual(keep.state.wprCurrentReport, null, '別筆回報的刪除不可清掉目前選取');
+}
+
+async function testLoadDayUsesAppliedDateNotPendingInput() {
+  const h = createHarness();
+  const urls = [];
+  h.sandbox.fetch = (url) => { urls.push(String(url)); return new Promise(() => {}); };
+  h.elements.get('wpr-date').value = '2026-12-20'; // 放棄確認窗開著時日期欄已被改
+  h.state.wprCurrentDateValue = '2026-12-14';
+  h.sandbox.wprLoadDay();
+  assert.ok(urls[0].includes('date=2026-12-14'), '必須載入已套用的日期：' + urls[0]);
+}
+
 function testLoadingStateIsNotShownAsEmptyDay() {
   const h = createHarness();
   h.sandbox.wprResetDayData();
@@ -194,6 +220,8 @@ Promise.resolve()
   .then(testReopeningDropsSavedSelectionButKeepsDraft)
   .then(testSavedSelectionIsDetectedByReportIdEvenAfterDelete)
   .then(testReloadFailureKeepsListSoDraftStaysSavable)
+  .then(testDeletedReportLeavesJobListImmediately)
+  .then(testLoadDayUsesAppliedDateNotPendingInput)
   .then(testLoadingStateIsNotShownAsEmptyDay)
   .then(testResetDayDataDropsStaleJobsAndSelection)
   .then(testSubmitRejectsJobFromAnotherDay)

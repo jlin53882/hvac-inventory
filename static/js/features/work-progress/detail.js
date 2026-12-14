@@ -4,7 +4,7 @@ import { apiFetch } from '../../core/api-client.js';
 import { esc, toast } from '../../core/utils.js';
 import { wprCreatedByText, wprTimeText, wprOptionalNoteHtml } from './format.js';
 import { wprLoadHistory, wprLoadKpi } from './history.js';
-import { wprLoadDay } from './day.js';
+import { wprClearSavedSelection, wprForgetReport, wprLoadDay } from './day.js';
 import { wprClearPhotoManageStates, workProgressState } from './state.js';
 import { wprUploadProgressText, wprUploadWithProgress, wprValidatePhotoBatch } from './photo-upload.js';
 
@@ -298,4 +298,4 @@ export function wprAddExistingPhotos(id, targetId) {
  * @param {number} id - Function input.
  * @returns {void} Function result.
  */
-export async function wprDeleteReport(id) { if (!window.confirm('確定刪除此工作進度？\n將一併刪除備註與所有施工照片，此動作無法復原。')) return; try { await apiFetch('/api/work-progress/' + id, {method:'DELETE'}); wprClearPhotoManageStates(function(targetId) { return targetId === 'wpr-detail-' + id || targetId === 'wpr-selected-report-detail-' + id; }); toast('工作進度已刪除', 'success'); wprLoadHistory(1); wprLoadDay(); wprLoadKpi(); } catch (error) { toast(error.message, 'error'); } }
+export async function wprDeleteReport(id) { if (!window.confirm('確定刪除此工作進度？\n將一併刪除備註與所有施工照片，此動作無法復原。')) return; try { await apiFetch('/api/work-progress/' + id, {method:'DELETE'}); wprClearPhotoManageStates(function(targetId) { return targetId === 'wpr-detail-' + id || targetId === 'wpr-selected-report-detail-' + id; }); toast('工作進度已刪除', 'success'); wprClearSavedSelection(id); wprForgetReport(id); wprLoadHistory(1); wprLoadDay(); wprLoadKpi(); } catch (error) { toast(error.message, 'error'); } }
