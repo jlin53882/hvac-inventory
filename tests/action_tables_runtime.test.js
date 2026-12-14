@@ -41,6 +41,7 @@ const DOM_ONLY = new Set([
   'core-unit-confirm', 'core-unit-cancel',   // 呼叫開啟快速新增列時登記的閉包（property_handler_migration_runtime 驗證）
   'photo-lightbox-close', 'upl-preview-download',   // 只移除 overlay / 開新分頁
   'photo-lightbox:error', 'photo-lightbox:load',   // 縮圖載入失敗 / 成功時的備援切換（只動 DOM）
+  'cal-select-date:keydown',   // 清單日期列：Enter / 空白鍵只是轉成 el.click()（click 那條會呼叫 calSelectDate）
   'cal-jump-date:keydown',   // Enter / 空白鍵只是轉成 el.click()（click 那條會呼叫 calJumpToDate）
 ]);
 

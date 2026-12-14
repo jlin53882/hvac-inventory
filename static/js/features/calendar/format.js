@@ -37,6 +37,18 @@ export function calFmtCreatedAt(s) {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
+/**
+ * 派工時間顯示文字：全天 → 「全天」；有時間 → 「09:00」或（結束不同於開始時）「09:00 – 11:00」；
+ * 兩者皆空 → 「未指定時間」。舊資料的結束時間多半等於開始時間，所以相同時只顯示一個時間。
+ * @param {{all_day?: boolean, start_time?: string, end_time?: string}} e 派工資料。
+ * @returns {string}
+ */
+export function calTimeLabel(e) {
+  if (e.all_day) return '全天';
+  if (!e.start_time) return '未指定時間';
+  return e.end_time && e.end_time !== e.start_time ? `${e.start_time} – ${e.end_time}` : e.start_time;
+}
+
 const CAL_SERVICE_TONES = {
   '施工': 'blue',
   '維修': 'green',

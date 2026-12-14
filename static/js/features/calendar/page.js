@@ -7,6 +7,7 @@ import { calModalHtml } from './appt-modal.js';
 import { calBindSearchViewportListener, calMountSearchResults } from './search.js';
 import { calSettingsHtml } from './settings-modal.js';
 import { calendarState } from './state.js';
+import { calScrollListToSelected, calSetView } from './view-mode.js';
 import { calLoadData, calRenderDay, calRenderKpi, calRenderLegend, calRenderMonth, calRenderReminder, calSetLoadState } from './view.js';
 
 // ========== 頁面載入 ==========
@@ -16,6 +17,8 @@ export async function renderCalendar() {
   calendarState.calSearchMeta = { from: '', to: '', q: '' };
   calendarState.calSearchGuard.invalidate();
   calendarState.calSearchState = 'idle';
+  calendarState.calView = 'list';  // 2026-12-14：每次打開行事曆頁都先顯示清單
+  calendarState.calViewBeforeSearch = '';
   const el = document.getElementById('content');
   const isAdmin = hasPerm('svc-type-mgmt');
   const isViewer = !hasPerm('cal-mgmt');
@@ -45,19 +48,30 @@ export async function renderCalendar() {
         <div id="cal-search-results" class="cal-search-results" style="display:none" aria-label="搜尋結果"></div>
       </div>
       <div class="cal-reminder" id="cal-reminder" style="display:none"></div>
-      <div class="cal-main-grid">
+      <!-- 2026-12-14 改版：標題靠左，上月／今天／下月靠右；清單與月曆兩種檢視共用這一列、圖例與載入狀態 -->
+      <div class="cal-toolbar">
+        <h3 id="cal-month-title" class="cal-toolbar-title"></h3>
+        <div class="cal-month-header">
+          <button class="btn btn--secondary btn--sm btn-sm" data-action="cal-month" data-delta="-1">◀ 上月</button>
+          <button class="btn btn--secondary btn--sm btn-sm cal-today-inline" data-action="cal-today">今天</button>
+          <button class="btn btn--secondary btn--sm btn-sm" data-action="cal-month" data-delta="1">下月 ▶</button>
+        </div>
+      </div>
+      <div class="cal-toolbar cal-toolbar-sub">
+        <div class="cal-view-switch" role="group" aria-label="檢視方式">
+          <button type="button" class="btn btn--primary btn--sm btn-sm" data-action="cal-view" data-view="list" aria-pressed="true">清單</button>
+          <button type="button" class="btn btn--secondary btn--sm btn-sm" data-action="cal-view" data-view="month" aria-pressed="false">月曆</button>
+        </div>
+        ${isViewer ? '' : '<button class="btn btn--export btn--sm cal-export-btn" id="cal-export-btn" data-action="cal-export">📤 匯出日報表</button>'}
+      </div>
+      <div id="cal-load-state" class="cal-load-state" role="status" aria-live="polite"></div>
+      <div id="cal-legend" class="cal-legend" aria-label="派工類型圖例"></div>
+      <section class="cal-list-view" id="cal-list-view" aria-label="派工清單">
+        <div id="cal-list-body"></div>
+      </section>
+      <div class="cal-main-grid" id="cal-main-grid" hidden>
         <section class="card cal-card cal-month-card" aria-label="月曆">
-          <div class="cal-panel-toolbar">
-            <div class="cal-month-header">
-              <button class="btn btn--secondary btn--sm btn-sm" data-action="cal-month" data-delta="-1">◀ 上月</button>
-              <button class="btn btn--secondary btn--sm btn-sm cal-today-inline" data-action="cal-today">今天</button>
-              <h3 id="cal-month-title"></h3>
-              <button class="btn btn--secondary btn--sm btn-sm" data-action="cal-month" data-delta="1">下月 ▶</button>
-            </div>
-          </div>
-          <div id="cal-load-state" class="cal-load-state" role="status" aria-live="polite"></div>
           <div class="cal-grid" id="cal-grid"></div>
-          <div id="cal-legend" class="cal-legend" aria-label="派工類型圖例"></div>
         </section>
         <section class="card cal-card cal-day-card" id="cal-day-panel" aria-label="選取日期派工明細">
           <div class="cal-day-header">
@@ -72,7 +86,6 @@ export async function renderCalendar() {
                 <input type="date" id="cal-picker" data-action="cal-pick-date">
                 <button class="btn btn--ghost btn--sm btn--icon cal-icon-btn" data-action="cal-day" data-delta="1" aria-label="後一天" title="後一天">▶</button>
               </div>
-              ${isViewer ? '' : '<button class="btn btn--export btn--sm cal-export-btn" data-action="cal-export">📤 匯出日報表</button>'}
             </div>
           </div>
           <div id="cal-search-panel-slot" class="cal-search-panel-slot"></div>
@@ -81,8 +94,10 @@ export async function renderCalendar() {
         </section>
       </div>
     </div>
+    ${isViewer ? '' : '<button type="button" class="btn btn--primary btn--md btn--icon cal-fab" data-action="cal-appt-open" aria-label="新增派工" title="新增派工">＋</button>'}
     ${calModalHtml(isAdmin)}
     ${calSettingsHtml(isAdmin)}`;
+  calSetView(calendarState.calView);  // 一打開預設清單（calView 初值 'list'）
   calMountSearchResults();
   calBindSearchViewportListener();
   calSetLoadState('loading');
@@ -99,6 +114,7 @@ export async function renderCalendar() {
     calRenderKpi();
     calRenderLegend();
     calRenderReminder();
+    if (calendarState.calView === 'list') calScrollListToSelected();  // 開頁捲到今天
   }
 }
 

@@ -18,7 +18,7 @@ import threading
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import List, Tuple
 
@@ -295,11 +295,19 @@ def build_event(appt_row: dict, assignees: List[dict], settings: dict = None) ->
     # 確保 end > start
     if end_time <= start_time:
         end_time = _add_minutes(start_time, duration)
+    if appt_row.get("all_day"):
+        # 2026-12-14：全天事件用 date（end 為排他的隔天）；與舊的定時事件 hash 不同 → 編輯後會自然重同步。
+        next_day = (datetime.fromisoformat(date) + timedelta(days=1)).date().isoformat()
+        when = {"start": {"date": date}, "end": {"date": next_day}}
+    else:
+        when = {
+            "start": {"dateTime": f"{date}T{start_time}:00", "timeZone": TZ},
+            "end": {"dateTime": f"{date}T{end_time}:00", "timeZone": TZ},
+        }
     event = {
         "summary": summary,
         "description": description,
-        "start": {"dateTime": f"{date}T{start_time}:00", "timeZone": TZ},
-        "end": {"dateTime": f"{date}T{end_time}:00", "timeZone": TZ},
+        **when,
         "transparency": transparency,
     }
     # location 欄位
@@ -402,6 +410,7 @@ def _load_appointment_for_sync(conn, appt_id):
     return ({"client_name": row["client_name"], "service_name": svc["name"] if svc else None,
              "address": row["address"] or "", "date": row["date"],
              "start_time": row["start_time"], "end_time": row["end_time"],
+             "all_day": bool(row["all_day"]),
              "note": row["note"] or ""},
             [dict(a) for a in assignees])
 

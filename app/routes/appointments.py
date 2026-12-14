@@ -41,6 +41,13 @@ def _id_chunks(ids):
         yield values[start:start + _QUERY_CHUNK_SIZE]
 
 
+def _normalize_all_day(body) -> None:
+    """2026-12-14：全天派工不帶時間——start/end 一律清空（不做時間格式檢查、不參與衝突檢查）。"""
+    if body.all_day:
+        body.start_time = ""
+        body.end_time = ""
+
+
 def _validate_time(start_time: str, end_time: str) -> None:
     """起訖時間合理性：格式必須 HH:MM 且時間序正確（2026-08-12 補格式驗證——
     原本零驗證讓任意字串（含 XSS payload）直接入庫）。
@@ -280,6 +287,14 @@ def _team_sync_summary(conn, appt_id, assigned, mapped, queue) -> dict:
     fallback_retryable_count = sum(
         1 for key_id in fallback_targets if key_id in retryable_all_target_set
     )
+    # 2026-12-14：無負責人的派工走 fallback（同步到全部有效行事曆），卡片需要看出「成功了沒」，
+    # 因此逐 Key 算出已同步／進行中／失敗的數量（不另增資料表，沿用 map + queue）。
+    fallback_counts = {"synced": 0, "pending": 0, "retrying": 0, "failed": 0}
+    for key_id in fallback_targets:
+        info = _single_sync_info(
+            (appt_id, key_id) in mapped, queue.get((appt_id, key_id), []),
+        )
+        fallback_counts[_team_status_bucket(info["status"])] += 1
     return {
         "eligible_people": len(team_people),
         "synced_people": counts["synced"],
@@ -291,6 +306,9 @@ def _team_sync_summary(conn, appt_id, assigned, mapped, queue) -> dict:
         "paused_people": excluded["paused"],
         "inactive_people": excluded["inactive"],
         "fallback_target_count": len(fallback_targets),
+        "fallback_synced_count": fallback_counts["synced"],
+        "fallback_pending_count": fallback_counts["pending"] + fallback_counts["retrying"],
+        "fallback_failed_count": fallback_counts["failed"],
         "fallback_retryable_count": fallback_retryable_count,
         "can_retry_all": bool(retryable_all_targets),
         "details": team_people,
@@ -376,6 +394,7 @@ def _appt_rows(conn, appt_ids, viewer_user=None) -> list[dict]:
             "date": row["date"],
             "start_time": row["start_time"],
             "end_time": row["end_time"],
+            "all_day": bool(row["all_day"]),
             "note": row["note"] or "",
             "created_by": row["created_by"],
             "created_by_name": ((row["creator_display_name"] or row["creator_username"])
@@ -477,6 +496,7 @@ def search_appointments(date_from: str = "", date_to: str = "", q: str = "", use
 
 @router.post("/api/appointments")
 def create_appointment(body: AppointmentIn, user: dict = Depends(require_perm("cal-mgmt"))):
+    _normalize_all_day(body)
     _validate_time(body.start_time, body.end_time)
     if not body.client_name.strip():
         raise HTTPException(400, "請填客戶 / 案場")
@@ -492,10 +512,10 @@ def create_appointment(body: AppointmentIn, user: dict = Depends(require_perm("c
                 raise HTTPException(409, conflict)
             cur = conn.execute(
                 """INSERT INTO appointments
-               (client_name, address, service_type_id, date, start_time, end_time, note, created_by)
-               VALUES (?,?,?,?,?,?,?,?)""",
+               (client_name, address, service_type_id, date, start_time, end_time, all_day, note, created_by)
+               VALUES (?,?,?,?,?,?,?,?,?)""",
                 (body.client_name.strip(), body.address.strip(), body.service_type_id,
-                 body.date, body.start_time or "", body.end_time or "", body.note.strip(), user["id"]),
+                 body.date, body.start_time or "", body.end_time or "", int(body.all_day), body.note.strip(), user["id"]),
             )
             appt_id = cur.lastrowid
             for uid in body.user_ids:
@@ -511,6 +531,7 @@ def create_appointment(body: AppointmentIn, user: dict = Depends(require_perm("c
 
 @router.put("/api/appointments/{appt_id}")
 def update_appointment(appt_id: int, body: AppointmentIn, user: dict = Depends(require_perm("cal-mgmt"))):
+    _normalize_all_day(body)
     _validate_time(body.start_time, body.end_time)
     if not body.client_name.strip():
         raise HTTPException(400, "請填客戶 / 案場")
@@ -531,18 +552,18 @@ def update_appointment(appt_id: int, body: AppointmentIn, user: dict = Depends(r
             if body.updated_at:
                 cur = conn.execute(
                     """UPDATE appointments SET client_name=?, address=?, service_type_id=?, date=?,
-                   start_time=?, end_time=?, note=?, updated_at=datetime('now'), updated_by=? WHERE id=? AND updated_at=?""",
+                   start_time=?, end_time=?, all_day=?, note=?, updated_at=datetime('now'), updated_by=? WHERE id=? AND updated_at=?""",
                     (body.client_name.strip(), body.address.strip(), body.service_type_id,
-                     body.date, body.start_time or "", body.end_time or "", body.note.strip(), user["id"], appt_id, body.updated_at),
+                     body.date, body.start_time or "", body.end_time or "", int(body.all_day), body.note.strip(), user["id"], appt_id, body.updated_at),
                 )
                 if cur.rowcount == 0:
                     raise HTTPException(409, "該行程已被他人修改，請重新整理後再編輯")
             else:
                 conn.execute(
                     """UPDATE appointments SET client_name=?, address=?, service_type_id=?, date=?,
-                   start_time=?, end_time=?, note=?, updated_at=datetime('now'), updated_by=? WHERE id=?""",
+                   start_time=?, end_time=?, all_day=?, note=?, updated_at=datetime('now'), updated_by=? WHERE id=?""",
                     (body.client_name.strip(), body.address.strip(), body.service_type_id,
-                     body.date, body.start_time or "", body.end_time or "", body.note.strip(), user["id"], appt_id),
+                     body.date, body.start_time or "", body.end_time or "", int(body.all_day), body.note.strip(), user["id"], appt_id),
                 )
             conn.execute("DELETE FROM appointment_assignees WHERE appointment_id=?", (appt_id,))
             for uid in body.user_ids:
@@ -610,13 +631,14 @@ def export_daily_report(date: str):
         rows = conn.execute(
             """SELECT a.*, s.name AS service_name FROM appointments a
                LEFT JOIN service_types s ON s.id = a.service_type_id
-               WHERE a.date=? ORDER BY a.start_time""", (date,)).fetchall()
+               WHERE a.date=? ORDER BY a.all_day DESC, a.start_time""", (date,)).fetchall()
         day_events = []
         for r in rows:
             day_events.append({
                 "client_name": r["client_name"], "address": r["address"] or "",
                 "service_type_id": r["service_type_id"], "service_name": r["service_name"],
-                "start_time": r["start_time"], "end_time": r["end_time"], "note": r["note"] or "",
+                "start_time": r["start_time"], "end_time": r["end_time"],
+                "all_day": bool(r["all_day"]), "note": r["note"] or "",
             })
         # 2026-08-13：engineers 計算已移除——A2 固定寫「藍政達 蘇昱豪」（D3 dead code 清理）
         buf, mmdd = build_daily_report(date, day_events)

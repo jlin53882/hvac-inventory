@@ -1469,6 +1469,10 @@ def test_no_assignee_fallback_targets_are_exposed_to_admin_card(client):
     assert team["fallback_target_count"] == 2
     assert team["fallback_retryable_count"] == 2
     assert team["can_retry_all"] is True
+    # 2026-12-14：逐 Key 計數（卡片顯示「N/M 已同步」用）——兩個 Key 都失敗、無已同步
+    assert team["fallback_failed_count"] == 2
+    assert team["fallback_synced_count"] == 0
+    assert team["fallback_pending_count"] == 0
 
 
 def test_no_assignee_fallback_without_queue_cannot_retry_all(client):
@@ -1499,6 +1503,8 @@ def test_no_assignee_fallback_without_queue_cannot_retry_all(client):
     assert team["fallback_target_count"] == 2
     assert team["fallback_retryable_count"] == 0
     assert team["can_retry_all"] is False
+    assert team["fallback_synced_count"] == 2  # 兩個 Key 都有 map、無 queue = 已同步
+    assert team["fallback_failed_count"] == 0 and team["fallback_pending_count"] == 0
 
 
 def test_delete_with_only_inactive_mapped_key_enqueues_delete(client):
@@ -1771,3 +1777,46 @@ def test_f10_explicit_unassign_still_enqueues_d_and_no_assignee_keeps_maps(clien
         assert conn.execute("SELECT 1 FROM appointment_sync_queue WHERE appointment_id=? AND key_id=? AND op_type='D'", (appt_id,key_b)).fetchone() is None
     finally:
         conn.close()
+
+
+# ---------- 2026-12-14 全天派工 ----------
+def test_all_day_appointment_roundtrip(client):
+    """全天：start/end 被清空、all_day 回傳 True；舊的一般派工 all_day 為 False"""
+    r = client.post("/api/appointments", json=_appt_body(all_day=True, start_time="09:00", end_time="10:00"))
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["all_day"] is True
+    assert d["start_time"] == "" and d["end_time"] == ""
+    normal = client.post("/api/appointments", json=_appt_body(date="2026-09-02", start_time="09:00", end_time="10:00"))
+    assert normal.json()["all_day"] is False
+    assert normal.json()["start_time"] == "09:00"
+
+
+def test_all_day_skips_time_validation_and_conflict(client):
+    """全天不檢查時間格式，也不與同人同日的定時行程衝突"""
+    base = _appt_body(start_time="09:00", end_time="10:00")
+    assert client.post("/api/appointments", json=base).status_code == 200
+    r = client.post("/api/appointments", json=_appt_body(all_day=True, start_time="99:99", end_time=""))
+    assert r.status_code == 200, r.text
+
+
+def test_update_to_all_day_and_back(client):
+    created = client.post("/api/appointments", json=_appt_body(start_time="09:00", end_time="10:00")).json()
+    body = _appt_body(all_day=True)
+    body["updated_at"] = created["updated_at"]
+    r = client.put(f"/api/appointments/{created['id']}", json=body)
+    assert r.status_code == 200, r.text
+    assert r.json()["all_day"] is True and r.json()["start_time"] == ""
+    r2 = client.put(f"/api/appointments/{created['id']}",
+                    json=_appt_body(start_time="13:00", end_time="14:00"))
+    assert r2.json()["all_day"] is False and r2.json()["start_time"] == "13:00"
+
+
+def test_daily_report_writes_all_day_label(client):
+    import openpyxl
+    d = "2026-09-01"
+    client.post("/api/appointments", json=_appt_body(date=d, all_day=True))
+    r = client.get(f"/api/appointments/export?date={d}")
+    assert r.status_code == 200
+    ws = openpyxl.load_workbook(io.BytesIO(r.content)).active
+    assert any(c.value == "全天" for row in ws.iter_rows(min_col=2, max_col=2) for c in row)

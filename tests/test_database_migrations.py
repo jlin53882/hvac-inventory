@@ -726,6 +726,7 @@ def test_representative_legacy_upgrade_rolls_back_and_retries_atomically(
         assert "data_hash" not in _table_columns(conn, "appointment_gcal_map")
         assert "password_updated_at" not in _table_columns(conn, "users")
         assert "updated_by" not in _table_columns(conn, "appointments")
+        assert "all_day" not in _table_columns(conn, "appointments")
         assert _index_sql(conn, "idx_items_unique") == before["items_unique_index"]
         assert conn.execute(
             "SELECT name FROM sqlite_master WHERE type='table' "
@@ -771,6 +772,11 @@ def test_representative_legacy_upgrade_rolls_back_and_retries_atomically(
         assert "color" in _table_columns(conn, "users")
         assert "gcal_key" in _table_columns(conn, "users")
         assert "updated_by" in _table_columns(conn, "appointments")
+        # 2026-12-14 全天派工：舊派工補欄位後一律非全天，原時間不變
+        assert "all_day" in _table_columns(conn, "appointments")
+        assert conn.execute(
+            "SELECT all_day, start_time, end_time FROM appointments WHERE id=1"
+        ).fetchone() == (0, "09:00", "10:00")
         assert "WHERE is_deleted = 0" in _index_sql(conn, "idx_items_unique")
 
         assert conn.execute(

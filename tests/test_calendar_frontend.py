@@ -387,7 +387,7 @@ def test_calendar_appt_only_start_time():
     assert "end_time: timeVal" in js
     # 明細卡：時間使用新的 hierarchy header；未指定時間仍有明確 fallback
     assert '<div class=\"cal-time\"><span aria-hidden=\"true\">⏰</span>' in js
-    assert "esc(e.start_time || '未指定時間')" in js
+    assert "esc(calTimeLabel(e))" in js and "'未指定時間'" in js
 
 def test_calendar_time_optional():
     """2026-08-14 Sarah：派工時間選填
@@ -398,11 +398,11 @@ def test_calendar_time_optional():
     js = read_calendar_js_all()
     assert '<option value="">--</option>' in js             # 時/分下拉「--」空選項
     assert "const t = (f && f.start_time) || '';" in js     # 回填：無時間留空
-    assert "const timeVal = (hh && mm) ? hh + ':' + mm : '';" in js  # 選「--」→ 空字串
+    assert "const timeVal = !allDay && hh && mm ? hh + ':' + mm : '';" in js  # 選「--」或全天 → 空字串
     assert "start_time: timeVal," in js and "end_time: timeVal," in js
     assert "if (e.start_time) {" in js                   # 月曆格無時間不顯示時間行
-    assert "esc(e.start_time || '未指定時間')" in js       # 明細卡無時間顯示 fallback
-    assert "(a.start_time || '99:99')" in js                # 空時間排最後
+    assert "'未指定時間'" in js and "calTimeLabel" in js    # 明細卡無時間顯示 fallback
+    assert "(e.start_time || '99:99')" in js                # 空時間排最後（全天排最前，見 calEventsOfDate）
     assert "'09:00'" not in js.split("const t =")[1].split("const timeVal")[0]  # 新增不再預設 09:00
 
 def test_shell_v2_calendar_no_settings_button():
@@ -769,3 +769,66 @@ def test_bootstrap_does_not_remount_when_user_switched_tab_during_boot():
     qup = read(os.path.join(STATIC, "js", "features", "upload-list", "quotation-upload.js"))
     # issue #39：報價單上傳改由共用 upload-list.js 渲染，本頁以 isActive 設定判斷；runtime 見 upload_list_runtime.test.js
     assert "isActive: () => appState.currentTab === 'quotation' && document.body.dataset.page === 'quotation-upload'," in qup
+
+
+# ---------- 2026-12-14 行事曆改版：清單檢視 / 月曆切換 / 全天 ----------
+def _calendar_dir_text(name: str) -> str:
+    return Path(STATIC, "js", "features", "calendar", name).read_text(encoding="utf-8")
+
+
+def test_calendar_list_view_is_default_and_toolbar_order():
+    """一打開先顯示清單；標題靠左，上月／今天／下月靠右；清單與月曆用同一列切換。"""
+    page = _calendar_dir_text("page.js")
+    state = _calendar_dir_text("state.js")
+    assert "calView: 'list'" in state
+    assert "calendarState.calView = 'list';" in page          # 每次進頁都回清單
+    title = page.index('id="cal-month-title"')
+    prev = page.index('data-action="cal-month" data-delta="-1"')
+    today = page.index('data-action="cal-today"')
+    nxt = page.index('data-action="cal-month" data-delta="1"')
+    assert title < prev < today < nxt                         # 標題 → 上月 → 今天 → 下月
+    assert 'data-action="cal-view" data-view="list"' in page and 'data-action="cal-view" data-view="month"' in page
+    assert 'id="cal-list-view"' in page and 'id="cal-main-grid" hidden' in page
+    assert "calScrollListToSelected" in page                  # 開頁捲到今天
+    # 右下角圓形「＋」與上方「＋ 新增派工」並存；匯出日報表移到共用工具列
+    assert "cal-fab" in page and "＋ 新增派工" in page
+    assert 'id="cal-export-btn"' in page
+    assert page.count('data-action="cal-export"') == 1
+
+
+def test_calendar_card_has_no_assignee_and_keeps_actions():
+    """卡片（清單與當日明細共用）不顯示負責人；保留建立者、編輯／刪除與原本的圖示按鈕。"""
+    view = _calendar_dir_text("view.js")
+    assert "export function calEventCardHtml" in view
+    card = view[view.index("export function calEventCardHtml"):view.index("export function calChangeMonth")]
+    assert "cal-assignees" not in card and "cal-who" not in card
+    assert "建立：" in card
+    assert 'data-action="cal-appt-open"' in card and 'data-action="cal-appt-delete"' in card
+    assert "✏️" in card and "🗑" in card
+    css = read_css_all()
+    assert '.cal-event-card[class*="cal-service-"] { background: var(--cal-service-solid)' in css  # 整張實色
+
+
+def test_calendar_search_switches_to_month_view_and_back():
+    """搜尋結果沿用月曆版面：清單檢視下搜尋 → 切月曆；結束搜尋 / 跳到日期 → 回原檢視。"""
+    search = _calendar_dir_text("search.js")
+    view = _calendar_dir_text("view.js")
+    assert "calViewBeforeSearch = 'list'" in search and "calSetView('month')" in search
+    assert "function calRestoreViewAfterSearch" in view
+    assert view.count("calRestoreViewAfterSearch();") == 2    # calClearSearch + calJumpToDate
+
+
+def test_calendar_all_day_modal_and_payload():
+    modal = _calendar_dir_text("appt-modal.js")
+    assert 'id="cal-f-allday"' in modal and 'data-action="cal-allday"' in modal
+    assert "all_day: allDay" in modal
+    assert "export function calToggleAllDay" in modal
+    assert "'cal-allday'" in _calendar_dir_text("actions.js")
+
+
+def test_calendar_fallback_sync_label_reports_result():
+    """無負責人派工的卡片標籤要說結果（已同步／同步中／失敗），不只說同步到哪裡。"""
+    sync = _calendar_dir_text("sync-status.js")
+    assert "export function calFallbackSyncLabel" in sync
+    assert "已同步至 ${total} 個 Google 行事曆" in sync
+    assert "export function calTeamSyncTone" in sync
