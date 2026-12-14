@@ -283,6 +283,7 @@ async function testDeleteReportFailurePreservesPhotoManagementState() {
   h.sandbox.workProgressState.wprPhotoManageReports[key] = cached;
   h.sandbox.wprLoadHistory = async () => {};
   h.sandbox.wprLoadDay = async () => {};
+  h.sandbox.wprLoadKpi = async () => {};
   h.sandbox.wprDeleteReport(42);
   assert.strictEqual(h.requests.length, 1);
   assert.strictEqual(h.sandbox.wprPhotoManageState(42, targetId).manage, true);
@@ -307,6 +308,7 @@ async function testDeleteReportSuccessClearsPhotoManagementState() {
   h.sandbox.workProgressState.wprPhotoManageReports[key] = report('deleted');
   h.sandbox.wprLoadHistory = async () => {};
   h.sandbox.wprLoadDay = async () => {};
+  h.sandbox.wprLoadKpi = async () => {};
   h.sandbox.wprDeleteReport(42);
   assert.strictEqual(h.requests.length, 1);
   assert.strictEqual(h.sandbox.workProgressState.wprPhotoManageStates[key].manage, true);

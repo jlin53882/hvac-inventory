@@ -3,7 +3,7 @@
 import { esc, toast } from '../../core/utils.js';
 import { wprClearPendingFiles } from './pending-photos.js';
 import { wprTimeText } from './format.js';
-import { wprLoadHistory } from './history.js';
+import { wprLoadHistory, wprLoadKpi } from './history.js';
 import { wprCanCreate, wprHideCreate, wprRenderCreate } from './page.js';
 import { wprLoadDay } from './day.js';
 import { workProgressState } from './state.js';
@@ -64,7 +64,7 @@ async function wprConfirmSubmit() {
     workProgressState.wprCurrentReport = null;
     wprRenderCreate();
     wprHideCreate();
-    await Promise.all([wprLoadDay(), wprLoadHistory(1)]);
+    await Promise.all([wprLoadDay(), wprLoadHistory(1), wprLoadKpi()]);
     toast('工作進度已儲存', 'success');
   } catch (error) {
     button.disabled = false;

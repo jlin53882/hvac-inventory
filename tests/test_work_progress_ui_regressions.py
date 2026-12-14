@@ -173,7 +173,7 @@ def test_work_progress_export_button_sits_in_header_and_defaults_to_today():
 
 
 def test_work_progress_create_moves_into_dialog_opened_by_button():
-    """改版：主畫面是歷史清單；「＋ 建立工作進度」按鈕才開表單彈窗，沒有使用流程卡與本月概況。"""
+    """改版：主畫面是歷史清單；「＋ 建立工作進度」按鈕才開表單彈窗，使用流程卡與本月概況保留在歷史清單上方。"""
     page = _read(WORK_PROGRESS_JS)
     actions = (ROOT / "static/js/features/work-progress/actions.js").read_text(encoding="utf-8")
     upload = (ROOT / "static/js/features/work-progress/upload.js").read_text(encoding="utf-8")
@@ -190,12 +190,12 @@ def test_work_progress_create_moves_into_dialog_opened_by_button():
     assert "wprRequestDraftReset(wprHideCreate)" in page
     assert "wprHideCreate();" in upload
     assert "'wpr-create-open'" in actions and "'wpr-create-close'" in actions
-    # 使用流程卡與本月概況已移除
-    for gone in ("wpr-info", "wpr-kpi", "使用流程", "本月概況", "/api/work-progress/kpi"):
-        assert gone not in page, gone
+    # 使用流程卡與本月概況（客戶要求保留）位於建立按鈕之後、歷史清單之前
+    assert page.index('id="wpr-create-row"') < page.index("使用流程") < page.index("本月概況") < page.index('id="wpr-history"')
+    assert 'id="wpr-kpi"' in page and "wprLoadKpi()" in page
     # 工作清單預設只看尚未回報；行事曆資料預設折疊
     assert "wprOnlyTodo: true" in (ROOT / "static/js/features/work-progress/state.js").read_text(encoding="utf-8")
     assert 'data-action="wpr-only-todo"' in page
     assert '<details class="wpr-create-calendar-section">' in page
     assert ".wpr-create-overlay" in css and ".wpr-create-modal" in css
-    assert ".wpr-history-jump" not in css and ".wpr-kpi" not in css
+    assert ".wpr-history-jump" not in css and ".wpr-summary" in css

@@ -5097,12 +5097,12 @@ def test_work_progress_frontend_permission_and_workflow_contract():
     assert "thumbnail_url" in gallery_block
     assert 'loading=\"lazy\"' in gallery_block
     assert 'decoding=\"async\"' in gallery_block
-    assert "使用流程" not in js and "本月概況" not in js  # 改版：拿掉使用流程卡與本月概況
+    assert "使用流程" in js
     assert "state.manage ?" in gallery_block
     assert "wpr-photo-selection-badge" in gallery_block
     assert "top: 8px; right: 8px; z-index: 2" in css
     assert "top: calc(8px + env(safe-area-inset-top))" in css
-    assert "wpr-info" not in js and "wpr-kpi" not in js
+    assert "wpr-info" in js
     assert "wpr-drop" in js and "dataTransfer.files" in js
     assert "wprResetFilter" in js
     assert "wpr-result-count" in js
@@ -5154,7 +5154,7 @@ def test_work_progress_frontend_create_permission_gates_form_but_preserves_view(
     assert "if (!wprCanCreate())" in render_block
     assert "wpr-readonly-permission" in render_block
     assert "目前只有檢視權限" in render_block
-    assert "wprLoadHistory" in js and "wprLoadKpi" not in js
+    assert "wprLoadHistory" in js and "wprLoadKpi" in js
     assert "toast('沒有新增工作進度回報的權限', 'error')" in submit_block
     assert "apiFetch('/api/work-progress'" not in render_block
 
@@ -5357,7 +5357,7 @@ def test_work_progress_frontend_identity_pagination_url_and_race_contract():
 
     assert "wprDayGuard" in globals_js
     assert "wprHistoryGuard" in globals_js
-    assert "wprKpiGuard" not in globals_js
+    assert "wprKpiGuard" in globals_js
     assert "wprDetailGuard" in globals_js
     assert "wprDetailRequestTokens" not in globals_js, "詳情面板的計數器已改為 createKeyedRequestGuard"
     assert "wprSelectGuard" in globals_js

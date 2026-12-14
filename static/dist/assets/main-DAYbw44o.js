@@ -5646,6 +5646,7 @@ var format_exports = /* @__PURE__ */ __exportAll({
 	wprCreatedByText: () => wprCreatedByText,
 	wprCurrentUserName: () => wprCurrentUserName,
 	wprIsoDate: () => wprIsoDate,
+	wprMonth: () => wprMonth,
 	wprOptionalNoteHtml: () => wprOptionalNoteHtml,
 	wprTimeText: () => wprTimeText
 });
@@ -5657,6 +5658,14 @@ var format_exports = /* @__PURE__ */ __exportAll({
 function wprIsoDate(date) {
 	var d = date || /* @__PURE__ */ new Date();
 	return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+}
+/**
+* Extract the YYYY-MM month used by KPI requests.
+* @param {string} dateValue - Function input.
+* @returns {void} Function result.
+*/
+function wprMonth(dateValue) {
+	return (dateValue || wprIsoDate()).slice(0, 7);
 }
 /**
 * Render a job time range without inventing a midnight time.
@@ -5707,6 +5716,7 @@ var workProgressState = {
 	wprHistoryTotal: 0,
 	wprDayGuard: createRequestGuard(),
 	wprHistoryGuard: createRequestGuard(),
+	wprKpiGuard: createRequestGuard(),
 	wprDetailGuard: createKeyedRequestGuard(),
 	wprSelectGuard: createRequestGuard(),
 	wprPhotoManageStates: {},
@@ -5734,10 +5744,42 @@ function wprClearPhotoManageStates(predicate) {
 //#region static/js/features/work-progress/history.js
 var history_exports = /* @__PURE__ */ __exportAll({
 	wprLoadHistory: () => wprLoadHistory,
+	wprLoadKpi: () => wprLoadKpi,
 	wprQuickRange: () => wprQuickRange,
 	wprResetFilter: () => wprResetFilter,
 	wprSetHistoryMonth: () => wprSetHistoryMonth
 });
+/**
+* Load and render the appointment-based monthly KPI summary.
+* @returns {void} Function result.
+*/
+async function wprLoadKpi() {
+	var el = document.getElementById("wpr-kpi");
+	if (!el) return;
+	var token = workProgressState.wprKpiGuard.next();
+	try {
+		var data = await apiFetch("/api/work-progress/kpi?month=" + encodeURIComponent(wprMonth()));
+		if (!workProgressState.wprKpiGuard.isCurrent(token)) return;
+		el.innerHTML = [
+			{
+				label: "已回報",
+				value: data.reported
+			},
+			{
+				label: "待回報",
+				value: data.missing
+			},
+			{
+				label: "回報率",
+				value: data.rate === null ? "—" : data.rate + "%"
+			}
+		].map(function(item) {
+			return "<div class=\"wpr-kpi\"><span>" + item.label + "</span><strong>" + item.value + "</strong></div>";
+		}).join("") + "<div class=\"wpr-kpi-meta\">本月目前 " + data.total + " 筆行事曆工作 · " + data.photo_count + " 張照片</div>";
+	} catch (error) {
+		if (workProgressState.wprKpiGuard.isCurrent(token)) el.innerHTML = "";
+	}
+}
 /**
 * Initialize history filters to the current calendar month.
 * @returns {void} Function result.
@@ -6370,6 +6412,7 @@ async function wprDeleteReport(id) {
 		toast("工作進度已刪除", "success");
 		wprLoadHistory(1);
 		wprLoadDay();
+		wprLoadKpi();
 	} catch (error) {
 		toast(error.message, "error");
 	}
@@ -7131,6 +7174,7 @@ async function renderWorkProgress() {
 	wprClearPendingFiles();
 	workProgressState.wprDayGuard.invalidate();
 	workProgressState.wprHistoryGuard.invalidate();
+	workProgressState.wprKpiGuard.invalidate();
 	workProgressState.wprDetailGuard.invalidateAll();
 	workProgressState.wprPhotoManageStates = {};
 	workProgressState.wprPhotoManageReports = {};
@@ -7151,6 +7195,27 @@ async function renderWorkProgress() {
         </div>
       </section>
       <div class="wpr-create-row" id="wpr-create-row"></div>
+      <div class="wpr-summary">
+        <div class="wpr-info">
+          <h3>💡 使用流程</h3>
+          <ul>
+            <li><span class="wpr-badge">1</span>按「＋ 建立工作進度」，選擇工作日期，載入當日行事曆工作</li>
+            <li><span class="wpr-badge">2</span>選擇一筆工作，確認工作摘要與行事曆備註</li>
+            <li><span class="wpr-badge">3</span>填寫進度備註，拍照或從相簿加入施工照片</li>
+            <li><span class="wpr-badge">4</span>儲存回報，之後可在歷史區查看、編輯或管理照片</li>
+          </ul>
+          <div class="wpr-info-badges">
+            <span class="wpr-badge">📅 工作來源：行事曆</span>
+            <span class="wpr-badge">📸 施工照片可選填</span>
+            <span class="wpr-badge">🔒 依權限管理本人或全部資料</span>
+          </div>
+        </div>
+        <div class="wpr-card wpr-kpi-card">
+          <div class="wpr-section-heading"><div><h2>📊 本月概況</h2><p>依目前存在的行事曆工作計算。</p></div></div>
+          <div class="wpr-kpi-grid" id="wpr-kpi"></div>
+          <div class="wpr-hint">待回報 = 本月仍沒有工作進度回報的行事曆工作。</div>
+        </div>
+      </div>
       <section class="wpr-card wpr-history-card" id="wpr-history">
         <div class="wpr-section-heading">
           <div><h2>歷史工作進度</h2></div>
@@ -7184,7 +7249,11 @@ async function renderWorkProgress() {
     </div>`;
 	wprSetHistoryMonth();
 	wprRenderCreate();
-	await Promise.all([wprLoadDay(), wprLoadHistory()]);
+	await Promise.all([
+		wprLoadDay(),
+		wprLoadHistory(),
+		wprLoadKpi()
+	]);
 }
 /**
 * Check the permission used to render and submit the create form.
@@ -7450,7 +7519,11 @@ async function wprConfirmSubmit() {
 		workProgressState.wprCurrentReport = null;
 		wprRenderCreate();
 		wprHideCreate();
-		await Promise.all([wprLoadDay(), wprLoadHistory(1)]);
+		await Promise.all([
+			wprLoadDay(),
+			wprLoadHistory(1),
+			wprLoadKpi()
+		]);
 		toast("工作進度已儲存", "success");
 	} catch (error) {
 		button.disabled = false;

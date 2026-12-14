@@ -11,6 +11,7 @@ export const workProgressState = {
   wprHistoryTotal: 0,
   wprDayGuard: createRequestGuard(),
   wprHistoryGuard: createRequestGuard(),
+  wprKpiGuard: createRequestGuard(),
   wprDetailGuard: createKeyedRequestGuard(), // 各報告詳情面板（key = 報告 id + 面板 id）各自「最新請求優先」
   wprSelectGuard: createRequestGuard(),
   wprPhotoManageStates: {},

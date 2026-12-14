@@ -16,6 +16,12 @@ export function wprIsoDate(date) {
   return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 }
 /**
+ * Extract the YYYY-MM month used by KPI requests.
+ * @param {string} dateValue - Function input.
+ * @returns {void} Function result.
+ */
+export function wprMonth(dateValue) { return (dateValue || wprIsoDate()).slice(0, 7); }
+/**
  * Render a job time range without inventing a midnight time.
  * @param {Object} job - Function input.
  * @returns {void} Function result.

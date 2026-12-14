@@ -6,7 +6,7 @@ import { wprOpenHistoryDetail } from './detail.js';
 import { wprClearPhotoManageStates, workProgressState } from './state.js';
 import { wprClearPendingFiles, wprBindDropZone, wprRenderPendingPhotos } from './pending-photos.js';
 import { wprCurrentUserName, wprIsoDate, wprTimeText, wprOptionalNoteHtml } from './format.js';
-import { wprLoadHistory, wprSetHistoryMonth } from './history.js';
+import { wprLoadHistory, wprLoadKpi, wprSetHistoryMonth } from './history.js';
 import { wprHasUnsavedChanges, wprInstallBeforeUnload, wprRequestDraftReset, wprUpdateNoteCount } from './draft.js';
 import { wprLoadDay, wprRenderJobs } from './day.js';
 
@@ -19,7 +19,7 @@ export async function renderWorkProgress() {
   var el = document.getElementById('content');
   if (!el) return;
   wprClearPendingFiles();
-  workProgressState.wprDayGuard.invalidate(); workProgressState.wprHistoryGuard.invalidate(); workProgressState.wprDetailGuard.invalidateAll(); workProgressState.wprPhotoManageStates = {}; workProgressState.wprPhotoManageReports = {}; workProgressState.wprSuppressHistoryToggle = {}; workProgressState.wprSelectGuard.invalidate();
+  workProgressState.wprDayGuard.invalidate(); workProgressState.wprHistoryGuard.invalidate(); workProgressState.wprKpiGuard.invalidate(); workProgressState.wprDetailGuard.invalidateAll(); workProgressState.wprPhotoManageStates = {}; workProgressState.wprPhotoManageReports = {}; workProgressState.wprSuppressHistoryToggle = {}; workProgressState.wprSelectGuard.invalidate();
   workProgressState.wprAppointments = [];
   workProgressState.wprReportsByAppointment = {};
   workProgressState.wprCurrentReport = null;
@@ -35,6 +35,27 @@ export async function renderWorkProgress() {
         </div>
       </section>
       <div class="wpr-create-row" id="wpr-create-row"></div>
+      <div class="wpr-summary">
+        <div class="wpr-info">
+          <h3>💡 使用流程</h3>
+          <ul>
+            <li><span class="wpr-badge">1</span>按「＋ 建立工作進度」，選擇工作日期，載入當日行事曆工作</li>
+            <li><span class="wpr-badge">2</span>選擇一筆工作，確認工作摘要與行事曆備註</li>
+            <li><span class="wpr-badge">3</span>填寫進度備註，拍照或從相簿加入施工照片</li>
+            <li><span class="wpr-badge">4</span>儲存回報，之後可在歷史區查看、編輯或管理照片</li>
+          </ul>
+          <div class="wpr-info-badges">
+            <span class="wpr-badge">📅 工作來源：行事曆</span>
+            <span class="wpr-badge">📸 施工照片可選填</span>
+            <span class="wpr-badge">🔒 依權限管理本人或全部資料</span>
+          </div>
+        </div>
+        <div class="wpr-card wpr-kpi-card">
+          <div class="wpr-section-heading"><div><h2>📊 本月概況</h2><p>依目前存在的行事曆工作計算。</p></div></div>
+          <div class="wpr-kpi-grid" id="wpr-kpi"></div>
+          <div class="wpr-hint">待回報 = 本月仍沒有工作進度回報的行事曆工作。</div>
+        </div>
+      </div>
       <section class="wpr-card wpr-history-card" id="wpr-history">
         <div class="wpr-section-heading">
           <div><h2>歷史工作進度</h2></div>
@@ -68,7 +89,7 @@ export async function renderWorkProgress() {
     </div>`;
   wprSetHistoryMonth();
   wprRenderCreate();
-  await Promise.all([wprLoadDay(), wprLoadHistory()]);
+  await Promise.all([wprLoadDay(), wprLoadHistory(), wprLoadKpi()]);
 }
 
 /**
