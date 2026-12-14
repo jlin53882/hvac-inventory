@@ -6,7 +6,7 @@ import { wprOpenHistoryDetail } from './detail.js';
 import { wprClearPhotoManageStates, workProgressState } from './state.js';
 import { wprClearPendingFiles, wprBindDropZone, wprRenderPendingPhotos } from './pending-photos.js';
 import { wprCurrentUserName, wprIsoDate, wprTimeText, wprOptionalNoteHtml } from './format.js';
-import { wprLoadHistory, wprLoadKpi, wprSetHistoryMonth } from './history.js';
+import { wprLoadHistory, wprSetHistoryMonth } from './history.js';
 import { wprHasUnsavedChanges, wprInstallBeforeUnload, wprRequestDraftReset, wprUpdateNoteCount } from './draft.js';
 import { wprLoadDay, wprRenderJobs } from './day.js';
 
@@ -19,69 +19,56 @@ export async function renderWorkProgress() {
   var el = document.getElementById('content');
   if (!el) return;
   wprClearPendingFiles();
-  workProgressState.wprDayGuard.invalidate(); workProgressState.wprHistoryGuard.invalidate(); workProgressState.wprKpiGuard.invalidate(); workProgressState.wprDetailGuard.invalidateAll(); workProgressState.wprPhotoManageStates = {}; workProgressState.wprPhotoManageReports = {}; workProgressState.wprSuppressHistoryToggle = {}; workProgressState.wprSelectGuard.invalidate();
+  workProgressState.wprDayGuard.invalidate(); workProgressState.wprHistoryGuard.invalidate(); workProgressState.wprDetailGuard.invalidateAll(); workProgressState.wprPhotoManageStates = {}; workProgressState.wprPhotoManageReports = {}; workProgressState.wprSuppressHistoryToggle = {}; workProgressState.wprSelectGuard.invalidate();
   workProgressState.wprAppointments = [];
   workProgressState.wprReportsByAppointment = {};
   workProgressState.wprCurrentReport = null;
   el.innerHTML = `
     <div class="wpr-wrap">
       <section class="wpr-page-header">
-        <div><div class="wpr-eyebrow">📸 現場紀錄</div><h1>每日工作進度回報</h1><p>記錄每日工作進度、備註及施工現場照片。</p></div>
+        <h1>每日工作進度回報</h1>
         <div class="wpr-header-actions">
           <div class="wpr-export-row">
             <input type="date" id="wpr-export-date" value="${esc(wprIsoDate())}" aria-label="匯出日期">
             <button class="btn btn--secondary btn--md" type="button" data-action="wpr-export">匯出 Excel</button>
-            <button class="btn btn--secondary btn--md wpr-history-jump" type="button" data-action="wpr-scroll-history">查看歷史 ↓</button>
           </div>
         </div>
       </section>
-      <div class="wpr-layout">
-        <section class="wpr-card wpr-create-card" id="wpr-create"></section>
-        <aside class="wpr-side">
-          <div class="wpr-info">
-            <h3>💡 使用流程</h3>
-            <ul>
-              <li><span class="wpr-badge">1</span>選擇工作日期，載入當日行事曆工作</li>
-              <li><span class="wpr-badge">2</span>選擇一筆工作，確認工作摘要與行事曆備註</li>
-              <li><span class="wpr-badge">3</span>填寫進度備註，拍照或從相簿加入施工照片</li>
-              <li><span class="wpr-badge">4</span>儲存回報，之後可在歷史區查看、編輯或管理照片</li>
-            </ul>
-            <div class="wpr-info-badges">
-              <span class="wpr-badge">📅 工作來源：行事曆</span>
-              <span class="wpr-badge">📸 施工照片可選填</span>
-              <span class="wpr-badge">🔒 依權限管理本人或全部資料</span>
-            </div>
-          </div>
-          <div class="wpr-card wpr-kpi-card">
-            <div class="wpr-section-heading"><div><h2>📊 本月概況</h2><p>依目前存在的行事曆工作計算。</p></div></div>
-            <div class="wpr-kpi-grid" id="wpr-kpi"></div>
-            <div class="wpr-hint">待回報 = 本月仍沒有工作進度回報的行事曆工作。</div>
-          </div>
-        </aside>
-        <section class="wpr-card wpr-history-card" id="wpr-history">
-          <div class="wpr-section-heading">
-            <div><h2>歷史工作進度</h2><p>可查單日／週／本月／全部，並搜尋客戶、服務、地址、備註或回報人。</p></div>
-          </div>
+      <div class="wpr-create-row" id="wpr-create-row"></div>
+      <section class="wpr-card wpr-history-card" id="wpr-history">
+        <div class="wpr-section-heading">
+          <div><h2>歷史工作進度</h2></div>
+        </div>
+        <div class="wpr-history-filters">
+          <div class="wpr-filter-field wpr-filter-field--search"><label for="wpr-query">關鍵字（客戶／服務／地址／備註／回報人）</label><input type="search" id="wpr-query" placeholder="例：王先生、安裝、配管" aria-label="搜尋工作進度" data-action="wpr-query"></div>
+          <div class="wpr-filter-actions"><button type="button" class="btn btn--primary btn--md" data-action="wpr-search">搜尋</button><button type="button" class="btn btn--secondary btn--md" data-action="wpr-reset-filter">清除</button><button type="button" class="btn btn--secondary btn--md wpr-export-condition" data-action="wpr-export-condition">匯出 Excel</button></div>
+        </div>
+        <details class="wpr-custom-range">
+          <summary>自訂日期範圍</summary>
           <div class="wpr-history-filters">
             <div class="wpr-filter-field"><label for="wpr-from">起始日</label><input type="date" id="wpr-from" aria-label="起始日期"></div>
             <div class="wpr-filter-field"><label for="wpr-to">迄止日</label><input type="date" id="wpr-to" aria-label="迄止日期"></div>
-            <div class="wpr-filter-field wpr-filter-field--search"><label for="wpr-query">關鍵字（客戶／服務／地址／備註／回報人）</label><input type="search" id="wpr-query" placeholder="例：王先生、安裝、配管" aria-label="搜尋工作進度" data-action="wpr-query"></div>
-            <div class="wpr-filter-actions"><button type="button" class="btn btn--primary btn--md" data-action="wpr-search">搜尋</button><button type="button" class="btn btn--secondary btn--md" data-action="wpr-reset-filter">清除</button><button type="button" class="btn btn--secondary btn--md wpr-export-condition" data-action="wpr-export-condition">匯出 Excel</button></div>
           </div>
-          <div class="wpr-quick-filters">
-            <button type="button" class="chip wpr-chip" data-role="wpr-range" data-range="today" data-action="wpr-range">今天</button>
-            <button type="button" class="chip wpr-chip" data-role="wpr-range" data-range="week" data-action="wpr-range">本週</button>
-            <button type="button" class="chip wpr-chip is-active" data-role="wpr-range" data-range="month" data-action="wpr-range">本月</button>
-            <button type="button" class="chip wpr-chip" data-role="wpr-range" data-range="all" data-action="wpr-range">全部</button>
-            <span class="wpr-result-count"><span id="wpr-result-count">0 筆</span></span>
-          </div>
-          <div id="wpr-history-list"></div>
-        </section>
+        </details>
+        <div class="wpr-quick-filters">
+          <button type="button" class="chip wpr-chip" data-role="wpr-range" data-range="today" data-action="wpr-range">今天</button>
+          <button type="button" class="chip wpr-chip" data-role="wpr-range" data-range="week" data-action="wpr-range">本週</button>
+          <button type="button" class="chip wpr-chip is-active" data-role="wpr-range" data-range="month" data-action="wpr-range">本月</button>
+          <button type="button" class="chip wpr-chip" data-role="wpr-range" data-range="all" data-action="wpr-range">全部</button>
+          <span class="wpr-result-count"><span id="wpr-result-count">0 筆</span></span>
+        </div>
+        <div id="wpr-history-list"></div>
+      </section>
+    </div>
+    <div class="wpr-create-overlay" id="wpr-create-overlay" hidden>
+      <div class="wpr-create-modal" role="dialog" aria-modal="true" aria-labelledby="wpr-create-title">
+        <div class="wpr-create-modal-head"><div><h2 id="wpr-create-title">建立工作進度</h2><p>選擇行事曆工作後填寫現場回報。</p></div><button type="button" class="btn btn--secondary btn--sm btn--icon wpr-create-close" data-action="wpr-create-close" aria-label="關閉">✕</button></div>
+        <div class="wpr-create-body" id="wpr-create"></div>
       </div>
     </div>`;
   wprSetHistoryMonth();
   wprRenderCreate();
-  await Promise.all([wprLoadDay(), wprLoadHistory(), wprLoadKpi()]);
+  await Promise.all([wprLoadDay(), wprLoadHistory()]);
 }
 
 /**
@@ -98,21 +85,27 @@ export function wprCanCreate() {
  */
 export function wprRenderCreate() {
   var create = document.getElementById('wpr-create');
-  if (!create) return;
+  var row = document.getElementById('wpr-create-row');
+  if (!create || !row) return;
   if (!wprCanCreate()) {
-    create.innerHTML = `
+    row.innerHTML = `
       <div class="wpr-readonly-permission">
         <div class="wpr-readonly-permission-icon">🔒</div>
         <h2>目前只有檢視權限</h2>
         <p>你可以查看歷史工作進度與照片，但沒有新增工作進度回報的權限。</p>
       </div>`;
+    create.innerHTML = '';
     return;
   }
+  row.innerHTML = '<button type="button" class="btn btn--primary btn--md wpr-create-open" data-action="wpr-create-open">＋ 建立工作進度</button>';
   create.innerHTML = `
-    <div class="wpr-section-heading"><div><h2>建立工作進度</h2><p>選擇行事曆工作後填寫現場回報。</p></div></div>
+    <div class="wpr-create-pick">
     <div class="wpr-field"><label for="wpr-date">工作日期<b>*</b></label><input type="date" id="wpr-date" value="${esc(wprIsoDate())}" data-action="wpr-date-change"></div>
-    <div class="wpr-field"><label>選擇工作內容<b>*</b></label><div id="wpr-job-list" class="wpr-job-list"></div></div>
+    <div class="wpr-field"><label>選擇工作內容<b>*</b></label>
+      <label class="wpr-only-todo"><input type="checkbox" id="wpr-only-todo" data-action="wpr-only-todo"><span id="wpr-only-todo-text">只看尚未回報</span></label>
+      <div id="wpr-job-list" class="wpr-job-list"></div></div>
     <div id="wpr-selected-area" hidden></div>
+    </div>
     <section class="wpr-create-progress-section" aria-labelledby="wpr-create-progress-title">
       <h3 id="wpr-create-progress-title">工作進度資料</h3>
       <div class="wpr-field"><label for="wpr-uploader">回報人顯示名稱<b>*</b></label><input id="wpr-uploader" type="text" maxlength="50"><div class="wpr-create-creator" id="wpr-create-creator"></div><div class="wpr-hint">修改回報人顯示名稱不會變更原始建立帳號與 ownership（權限）。</div></div>
@@ -129,6 +122,8 @@ export function wprRenderCreate() {
       </div>
     </section>
     <button id="wpr-save" type="button" class="btn btn--primary btn--md wpr-save-button" disabled data-action="wpr-submit">儲存工作進度回報</button>`;
+  var onlyTodo = document.getElementById('wpr-only-todo');
+  if (onlyTodo) onlyTodo.checked = workProgressState.wprOnlyTodo;
   var uploaderInput = document.getElementById('wpr-uploader');
   var creatorIdentity = document.getElementById('wpr-create-creator');
   var currentUserName = wprCurrentUserName();
@@ -144,13 +139,41 @@ export function wprRenderCreate() {
 }
 
 /**
+ * Show the create-progress dialog.
+ * @returns {void} Function result.
+ */
+export function wprOpenCreate() {
+  var overlay = document.getElementById('wpr-create-overlay');
+  if (!overlay || !wprCanCreate()) return;
+  overlay.hidden = false;
+}
+
+/**
+ * Hide the create dialog without touching the draft.
+ * @returns {void} Function result.
+ */
+export function wprHideCreate() {
+  var overlay = document.getElementById('wpr-create-overlay');
+  if (overlay) overlay.hidden = true;
+}
+
+/**
+ * Close the create dialog, asking before an unsaved draft is discarded.
+ * @returns {void} Function result.
+ */
+export function wprCloseCreate() {
+  if (wprHasUnsavedChanges()) { wprRequestDraftReset(wprHideCreate); return; }
+  wprHideCreate();
+}
+
+/**
  * Render the appointment-owned fields as a read-only create summary.
  * @param {Object} job - Selected calendar appointment.
  * @param {string} dateValue - Selected work date.
  * @returns {string} Escaped read-only calendar markup.
  */
 function wprCalendarReadonlyHtml(job, dateValue) {
-  return '<section class="wpr-create-calendar-section" aria-labelledby="wpr-create-calendar-title"><h3 id="wpr-create-calendar-title">行事曆資料</h3><div class="wpr-create-calendar-grid"><div><span>工作日期</span><strong>' + esc(dateValue || '—') + '</strong></div><div><span>時間</span><strong>' + wprTimeText(job) + '</strong></div><div><span>客戶 / 案場</span><strong>' + esc(job.client_name || '—') + '</strong></div><div><span>地址</span><strong>' + esc(job.address || '—') + '</strong></div><div><span>指定服務</span><strong>' + esc(job.service_name || '未指定服務') + '</strong></div></div>' + wprOptionalNoteHtml('行事曆備註', job.note) + '<p class="wpr-create-source-hint">以上內容來源自行事曆，如需修改請至行事曆調整。</p></section>';
+  return '<details class="wpr-create-calendar-section"><summary id="wpr-create-calendar-title">查看行事曆資料</summary><div class="wpr-create-calendar-grid"><div><span>工作日期</span><strong>' + esc(dateValue || '—') + '</strong></div><div><span>時間</span><strong>' + wprTimeText(job) + '</strong></div><div><span>客戶 / 案場</span><strong>' + esc(job.client_name || '—') + '</strong></div><div><span>地址</span><strong>' + esc(job.address || '—') + '</strong></div><div><span>指定服務</span><strong>' + esc(job.service_name || '未指定服務') + '</strong></div></div>' + wprOptionalNoteHtml('行事曆備註', job.note) + '<p class="wpr-create-source-hint">以上內容來源自行事曆，如需修改請至行事曆調整。</p></details>';
 }
 
 /**

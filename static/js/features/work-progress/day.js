@@ -39,7 +39,15 @@ export function wprRenderJobs() {
   var list = document.getElementById('wpr-job-list');
   if (!list) return;
   if (!workProgressState.wprAppointments.length) { list.innerHTML = '<div class="wpr-empty">📅 此日期尚無工作安排<br><a href="/">前往行事曆</a></div>'; return; }
-  list.innerHTML = workProgressState.wprAppointments.map(function(job) {
+  var todoCount = workProgressState.wprAppointments.filter(function(job) { return !workProgressState.wprReportsByAppointment[job.id]; }).length;
+  var label = document.getElementById('wpr-only-todo-text');
+  if (label) label.textContent = '只看尚未回報（' + todoCount + '）';
+  var visible = workProgressState.wprAppointments.filter(function(job) {
+    var selected = workProgressState.wprCurrentReport && workProgressState.wprCurrentReport.appointment_id === job.id;
+    return !workProgressState.wprOnlyTodo || selected || !workProgressState.wprReportsByAppointment[job.id];
+  });
+  if (!visible.length) { list.innerHTML = '<div class="wpr-empty">✅ 當日工作都已回報<br><small>取消「只看尚未回報」可查看全部。</small></div>'; return; }
+  list.innerHTML = visible.map(function(job) {
     var existing = workProgressState.wprReportsByAppointment[job.id];
     var selected = workProgressState.wprCurrentReport && workProgressState.wprCurrentReport.appointment_id === job.id;
     return '<button type="button" class="wpr-job-card ' + (selected ? 'is-selected' : '') + '" data-action="wpr-select-job" data-id="' + job.id + '"><span class="wpr-job-radio">' + (selected ? '●' : '○') + '</span><span class="wpr-job-body"><strong>' + wprTimeText(job) + '</strong><b>' + esc(job.service_name || '未指定服務') + '</b><span>👤 ' + esc(job.client_name || '') + '</span>' + (job.address ? '<span>📍 ' + esc(job.address) + '</span>' : '') + '</span><span class="wpr-job-status">' + (existing ? '✅ 已回報' : '尚未回報') + '</span></button>';

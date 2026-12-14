@@ -3,17 +3,8 @@
 import { apiFetch } from '../../core/api-client.js';
 import { esc } from '../../core/utils.js';
 import { wprClearPhotoManageStates, wprHistoryPageSize, workProgressState } from './state.js';
-import { wprCreatedByText, wprIsoDate, wprMonth, wprTimeText } from './format.js';
+import { wprCreatedByText, wprIsoDate, wprTimeText } from './format.js';
 
-/**
- * Load and render the appointment-based monthly KPI summary.
- * @returns {void} Function result.
- */
-export async function wprLoadKpi() {
-  var el = document.getElementById('wpr-kpi'); if (!el) return;
-  var token = workProgressState.wprKpiGuard.next();
-  try { var data = await apiFetch('/api/work-progress/kpi?month=' + encodeURIComponent(wprMonth())); if (!workProgressState.wprKpiGuard.isCurrent(token)) return; el.innerHTML = [{label:'已回報',value:data.reported},{label:'待回報',value:data.missing},{label:'回報率',value:data.rate === null ? '—' : data.rate + '%'}].map(function(item) { return '<div class="wpr-kpi"><span>' + item.label + '</span><strong>' + item.value + '</strong></div>'; }).join('') + '<div class="wpr-kpi-meta">本月目前 ' + data.total + ' 筆行事曆工作 · ' + data.photo_count + ' 張照片</div>'; } catch (error) { if (workProgressState.wprKpiGuard.isCurrent(token)) el.innerHTML = ''; }
-}
 /**
  * Initialize history filters to the current calendar month.
  * @returns {void} Function result.

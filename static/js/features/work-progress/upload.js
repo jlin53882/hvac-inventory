@@ -3,8 +3,8 @@
 import { esc, toast } from '../../core/utils.js';
 import { wprClearPendingFiles } from './pending-photos.js';
 import { wprTimeText } from './format.js';
-import { wprLoadHistory, wprLoadKpi } from './history.js';
-import { wprCanCreate, wprRenderCreate } from './page.js';
+import { wprLoadHistory } from './history.js';
+import { wprCanCreate, wprHideCreate, wprRenderCreate } from './page.js';
 import { wprLoadDay } from './day.js';
 import { workProgressState } from './state.js';
 import { wprUploadProgressText, wprUploadWithProgress } from './photo-upload.js';
@@ -63,7 +63,8 @@ async function wprConfirmSubmit() {
     wprClearPendingFiles();
     workProgressState.wprCurrentReport = null;
     wprRenderCreate();
-    await Promise.all([wprLoadDay(), wprLoadHistory(1), wprLoadKpi()]);
+    wprHideCreate();
+    await Promise.all([wprLoadDay(), wprLoadHistory(1)]);
     toast('工作進度已儲存', 'success');
   } catch (error) {
     button.disabled = false;
