@@ -133,6 +133,7 @@ vm.createContext(context);
 installApiClient(context);
 loadModules(context, 'features/petty-cash/state.js', 'features/petty-cash/page.js', 'features/petty-cash/report-modal.js',
   'features/petty-cash/engineering-modal.js');
+const originalRenderPettyCash = context.renderPettyCash;
 
 function report(id, owner = '藍先生') {
   return {
@@ -454,10 +455,10 @@ async function testEngineeringSaveIsSingleFlight() {
   await retry;
 }
 
-async function testResetFilterClearsReportTypeAndReloadsAll() {
+async function testResetFilterClearsReportTypeAndReturnsToCurrentMonth() {
   const oldQuerySelectorAll = document.querySelectorAll;
   const chips = ['month', 'prev', 'year', 'all'].map(range => {
-    const active = new Set(range === 'month' ? ['is-active'] : []);
+    const active = new Set(range === 'all' ? ['is-active'] : []);
     return {
       dataset: { range },
       classList: {
@@ -476,16 +477,22 @@ async function testResetFilterClearsReportTypeAndReloadsAll() {
     context.pcPage = 8;
     context.pcResetFilter();
     ['pc-f-from', 'pc-f-to', 'pc-f-person', 'pc-f-status', 'pc-f-type', 'pc-f-q'].forEach(id => {
+      if (id === 'pc-f-from' || id === 'pc-f-to') return;
       assert.strictEqual(elements[id].value, '', `${id} was not cleared`);
     });
     assert.strictEqual(context.pcPage, 1, 'reset did not return to page 1');
-    assert.deepStrictEqual(chips.filter(c => c.classList.contains('is-active')).map(c => c.dataset.range), ['all'],
-      'reset must highlight only the 全部 quick-range chip');
+    assert.deepStrictEqual(chips.filter(c => c.classList.contains('is-active')).map(c => c.dataset.range), ['month'],
+      'reset must highlight only the 本月 quick-range chip');
+    const [monthStart, monthEnd] = currentMonthRange();
+    assert.strictEqual(elements['pc-f-from'].value, monthStart);
+    assert.strictEqual(elements['pc-f-to'].value, monthEnd);
     const history = findPending('/api/petty-cash-reports?');
     const query = new URL(history.url, 'http://test').searchParams;
     assert.strictEqual(query.get('report_type'), '', 'reset history request kept report_type');
     assert.strictEqual(query.get('status'), '', 'reset history request kept status');
     assert.strictEqual(query.get('search'), '', 'reset history request kept search');
+    assert.strictEqual(query.get('start_date'), monthStart);
+    assert.strictEqual(query.get('end_date'), monthEnd);
     history.resolve(response({ items: [], total: 0, page: 1, page_size: 20 }));
     await flush();
     const kpi = findPending('/api/petty-cash/kpi?');
@@ -495,6 +502,29 @@ async function testResetFilterClearsReportTypeAndReloadsAll() {
   } finally {
     document.querySelectorAll = oldQuerySelectorAll;
   }
+}
+
+/** 回傳本月 1 日與月底（YYYY-MM-DD，本地時間）。 */
+function currentMonthRange() {
+  const now = new Date();
+  const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  return [iso(new Date(now.getFullYear(), now.getMonth(), 1)), iso(new Date(now.getFullYear(), now.getMonth() + 1, 0))];
+}
+
+/** 開啟零用金月報頁時，第一個列表請求就帶本月期間。 */
+async function testOpeningPageDefaultsToCurrentMonth() {
+  context.renderPettyCash = originalRenderPettyCash;
+  context.window.addEventListener = () => {};
+  ['pc-f-from', 'pc-f-to'].forEach(id => { elements[id].value = ''; });
+  const before = pending.length;
+  context.renderPettyCash();
+  const history = pending.slice(before).filter(x => x.url.includes('/api/petty-cash-reports?'));
+  assert.strictEqual(history.length, 1, 'opening the page must request the report list exactly once');
+  const query = new URL(history[0].url, 'http://test').searchParams;
+  const [monthStart, monthEnd] = currentMonthRange();
+  assert.strictEqual(query.get('start_date'), monthStart);
+  assert.strictEqual(query.get('end_date'), monthEnd);
+  assert.strictEqual(query.get('page'), '1');
 }
 
 /**
@@ -557,7 +587,8 @@ async function main() {
   testPaginationVisibility();
   await testGeneralSaveIsSingleFlightAndRecovers();
   await testEngineeringSaveIsSingleFlight();
-  await testResetFilterClearsReportTypeAndReloadsAll();
+  await testResetFilterClearsReportTypeAndReturnsToCurrentMonth();
+  await testOpeningPageDefaultsToCurrentMonth();
   await testGeneralSaveSerializesOptionalAmountsAndType();
   testEngineeringFilenamePreviewUsesBackendPeriodToken();
   const render = fs.readFileSync(path.join(ROOT, 'static/js/features/petty-cash/page.js'), 'utf8');

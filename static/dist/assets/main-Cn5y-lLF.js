@@ -88,6 +88,7 @@ var page_exports$7 = /* @__PURE__ */ __exportAll({
 var pcReports = [];
 var pcPage = 1;
 var pcPageSize = 20;
+var PC_DEFAULT_RANGE = "month";
 var pcTotal = 0;
 var pcPersons = [];
 var pcHistoryGuard = createRequestGuard();
@@ -219,10 +220,10 @@ async function renderPettyCash() {
             </div>
           </div>
           <div class="pc-chips">
-            <button class="chip pc-chip" data-role="pc-range" data-range="month" data-action="pc-range">本月</button>
+            <button class="chip pc-chip is-active" data-role="pc-range" data-range="month" data-action="pc-range">本月</button>
             <button class="chip pc-chip" data-role="pc-range" data-range="prev" data-action="pc-range">上月</button>
             <button class="chip pc-chip" data-role="pc-range" data-range="year" data-action="pc-range">今年</button>
-            <button class="chip pc-chip is-active" data-role="pc-range" data-range="all" data-action="pc-range">全部</button>
+            <button class="chip pc-chip" data-role="pc-range" data-range="all" data-action="pc-range">全部</button>
             <span class="pc-result-count"><span id="pc-result-count">0 筆</span></span>
           </div>
         </div>
@@ -249,7 +250,7 @@ async function renderPettyCash() {
     </div>`;
 	pcBindMoreMenuEvents();
 	pcLoadPersons();
-	pcLoadHistory();
+	pcQuickRange(PC_DEFAULT_RANGE);
 }
 async function pcLoadPersons() {
 	try {
@@ -459,19 +460,14 @@ async function pcUpdateKPI(filterSnapshot) {
 	} catch (e) {}
 }
 function pcResetFilter() {
-	document.getElementById("pc-f-from").value = "";
-	document.getElementById("pc-f-to").value = "";
 	document.getElementById("pc-f-person").value = "";
 	document.getElementById("pc-f-status").value = "";
 	document.getElementById("pc-f-type").value = "";
 	document.getElementById("pc-f-q").value = "";
-	document.querySelectorAll("[data-role=\"pc-range\"]").forEach((c) => c.classList.toggle("is-active", c.dataset.range === "all"));
-	pcPage = 1;
-	pcLoadHistory();
+	pcQuickRange(PC_DEFAULT_RANGE);
 }
-function pcQuickRange(k, btn) {
-	document.querySelectorAll("[data-role=\"pc-range\"]").forEach((c) => c.classList.remove("is-active"));
-	btn.classList.add("is-active");
+function pcQuickRange(k) {
+	document.querySelectorAll("[data-role=\"pc-range\"]").forEach((c) => c.classList.toggle("is-active", c.dataset.range === k));
 	const now = /* @__PURE__ */ new Date();
 	const f = document.getElementById("pc-f-from");
 	const t = document.getElementById("pc-f-to");
@@ -1637,7 +1633,7 @@ var PC_ACTIONS = {
 		pcResetFilter();
 	} },
 	"pc-range": { click: function(el) {
-		pcQuickRange(el.dataset.range, el);
+		pcQuickRange(el.dataset.range);
 	} },
 	"pc-page": { click: function(el) {
 		pcChangePage(num(el.dataset.delta));
