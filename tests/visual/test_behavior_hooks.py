@@ -72,7 +72,7 @@ def test_prepared_edit_submit_is_single_flight(page, live_server):
 def test_quick_range_chips_track_selection_and_reset(page, live_server):
     """各頁快捷期間 chip：點選後只有該 chip 選取；重設後回到預設期間。"""
     cases = [
-        ("petty-cash", None, "pc-range", "all", "prev", "hvac('features/petty-cash/page.js').pcResetFilter()"),
+        ("petty-cash", None, "pc-range", "month", "prev", "hvac('features/petty-cash/page.js').pcResetFilter()"),
         ("work-progress", None, "wpr-range", "month", "today", "hvac('features/work-progress/history.js').wprResetFilter()"),
         ("signed-reports", None, "upl-range", "month", "week", "hvac('features/upload-list/signed-reports.js').SignedReports.resetFilter()"),
         ("quotation", "hvac('features/quotation/page.js').quoteSwitchMode('upload')", "upl-range", "month", "all", "hvac('features/upload-list/quotation-upload.js').QuotationUploads.resetFilter()"),

@@ -40,7 +40,7 @@ const PC_ACTIONS = {
   'pc-choose-type': { click: function() { pcChooseReportType(); } },
   'pc-search': { click: function() { pcLoadHistory(true); } },
   'pc-reset-filter': { click: function() { pcResetFilter(); } },
-  'pc-range': { click: function(el) { pcQuickRange(el.dataset.range, el); } },
+  'pc-range': { click: function(el) { pcQuickRange(el.dataset.range); } },
   'pc-page': { click: function(el) { pcChangePage(num(el.dataset.delta)); } },
   'pc-back-to-list': { click: function() { renderPettyCash(); } },
   // 點到這些容器內部（更多選單、行動版操作列）不要觸發外層卡片的「檢視」

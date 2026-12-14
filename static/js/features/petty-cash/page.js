@@ -9,6 +9,7 @@ import { pettyCashState } from './state.js';
 var pcReports = [];
 var pcPage = 1;
 var pcPageSize = 20;
+const PC_DEFAULT_RANGE = 'month';
 var pcTotal = 0;
 export var pcPersons = [];
 const pcHistoryGuard = createRequestGuard();
@@ -158,10 +159,10 @@ export async function renderPettyCash() {
             </div>
           </div>
           <div class="pc-chips">
-            <button class="chip pc-chip" data-role="pc-range" data-range="month" data-action="pc-range">本月</button>
+            <button class="chip pc-chip is-active" data-role="pc-range" data-range="month" data-action="pc-range">本月</button>
             <button class="chip pc-chip" data-role="pc-range" data-range="prev" data-action="pc-range">上月</button>
             <button class="chip pc-chip" data-role="pc-range" data-range="year" data-action="pc-range">今年</button>
-            <button class="chip pc-chip is-active" data-role="pc-range" data-range="all" data-action="pc-range">全部</button>
+            <button class="chip pc-chip" data-role="pc-range" data-range="all" data-action="pc-range">全部</button>
             <span class="pc-result-count"><span id="pc-result-count">0 筆</span></span>
           </div>
         </div>
@@ -189,7 +190,7 @@ export async function renderPettyCash() {
 
   pcBindMoreMenuEvents();
   pcLoadPersons();
-  pcLoadHistory();
+  pcQuickRange(PC_DEFAULT_RANGE);
 }
 
 // 載入上傳人下拉（歷史上傳人 + 啟用中使用者）
@@ -419,23 +420,18 @@ async function pcUpdateKPI(filterSnapshot) {
   } catch(e) {}
 }
 
-// 重設篩選為全部並重新查詢
+// 清除篩選、期間回到預設（本月）並重新查詢
 export function pcResetFilter() {
-  document.getElementById('pc-f-from').value = '';
-  document.getElementById('pc-f-to').value = '';
   document.getElementById('pc-f-person').value = '';
   document.getElementById('pc-f-status').value = '';
   document.getElementById('pc-f-type').value = '';
   document.getElementById('pc-f-q').value = '';
-  document.querySelectorAll('[data-role="pc-range"]').forEach(c => c.classList.toggle('is-active', c.dataset.range === 'all'));
-  pcPage = 1;
-  pcLoadHistory();
+  pcQuickRange(PC_DEFAULT_RANGE);
 }
 
 // 快捷期間（本月/上月/今年/全部，以報表期間交集篩選）
-export function pcQuickRange(k, btn) {
-  document.querySelectorAll('[data-role="pc-range"]').forEach(c => c.classList.remove('is-active'));
-  btn.classList.add('is-active');
+export function pcQuickRange(k) {
+  document.querySelectorAll('[data-role="pc-range"]').forEach(c => c.classList.toggle('is-active', c.dataset.range === k));
   const now = new Date();
   const f = document.getElementById('pc-f-from');
   const t = document.getElementById('pc-f-to');
