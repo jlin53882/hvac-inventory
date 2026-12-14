@@ -109,3 +109,7 @@ This project is indexed by GitNexus as **hvac-inventory** (2218 symbols, 5489 re
 > - **重構徵兆**：函式 >400 行 / model 寫 route 檔 / CSS 撞名 / 「先這樣放之後再整理」→ 當下就整理
 >
 > 核心原則：**找不到合適位置 = 開新檔（main.py 兩處同步），不是硬塞進最近的檔**——movements/service_types 寄生他檔、calendar.js/style.css 單檔爆炸，都是「硬塞/附加」造成的 6.5h 重構。
+
+## 審查教訓
+
+- 審查／修 bug 後的教訓整理在 `docs/review-lessons.md`（已變成自動檢查的在 `tests/test_review_guards.py`，清單只收自動檢查抓不到的）；改動非同步載入、彈窗、換行格式相關程式前先看一眼。
