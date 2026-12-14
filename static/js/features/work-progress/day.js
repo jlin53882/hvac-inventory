@@ -1,7 +1,7 @@
 // 庫存管理系統 - 工作進度：載入並繪製所選日期的行事曆工作（issue #39 自 page.js 抽出，讓儲存 / 編輯後可重載當日工作而不 import 頁面模組）
 
 import { apiFetch } from '../../core/api-client.js';
-import { esc } from '../../core/utils.js';
+import { esc, toast } from '../../core/utils.js';
 import { wprTimeText } from './format.js';
 import { wprClearPhotoManageStates, workProgressState } from './state.js';
 
@@ -29,8 +29,9 @@ export async function wprLoadDay() {
     wprRenderJobs();
   } catch (error) {
     if (!workProgressState.wprDayGuard.isCurrent(token)) return;
-    workProgressState.wprAppointments = [];
     workProgressState.wprDayLoading = false;
+    // 已有清單時（例如刪除後重載失敗）保留它，草稿才不會因網路錯誤而無法儲存；沒有清單才顯示錯誤。
+    if (workProgressState.wprAppointments.length) { toast('無法更新當日工作：' + (error.message || '未知錯誤'), 'error'); return; }
     workProgressState.wprDayError = error.message || '未知錯誤';
     wprRenderJobs();
   }

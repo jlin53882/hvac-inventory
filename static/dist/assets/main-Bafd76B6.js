@@ -5926,8 +5926,11 @@ async function wprLoadDay() {
 		wprRenderJobs();
 	} catch (error) {
 		if (!workProgressState.wprDayGuard.isCurrent(token)) return;
-		workProgressState.wprAppointments = [];
 		workProgressState.wprDayLoading = false;
+		if (workProgressState.wprAppointments.length) {
+			toast("無法更新當日工作：" + (error.message || "未知錯誤"), "error");
+			return;
+		}
 		workProgressState.wprDayError = error.message || "未知錯誤";
 		wprRenderJobs();
 	}

@@ -17,7 +17,7 @@ function createHarness() {
   add('wpr-create-modal', { focus() {} });
   const document = {
     body: { appendChild() {} },
-    createElement() { return { className: '', id: '', innerHTML: '', remove() {}, querySelectorAll() { return []; }, addEventListener() {} }; },
+    createElement() { return { className: '', id: '', innerHTML: '', remove() {}, querySelectorAll() { return []; }, querySelector() { return { addEventListener() {} }; }, addEventListener() {} }; },
     getElementById(id) { return elements.get(id) || null; },
     querySelector() { return null; },
     querySelectorAll() { return []; },
@@ -164,6 +164,22 @@ function testSavedSelectionIsDetectedByReportIdEvenAfterDelete() {
   assert.strictEqual(h.state.wprPhotoManageStates[key], undefined, '清選取時要一併清照片管理勾選');
 }
 
+async function testReloadFailureKeepsListSoDraftStaysSavable() {
+  const h = createHarness();
+  seedPreviousDay(h);
+  h.state.wprReportsByAppointment = {};
+  h.state.wprCurrentDateValue = '2026-12-14';
+  h.sandbox.fetch = () => Promise.reject(new Error('network down'));
+  await h.sandbox.wprLoadDay();
+  assert.strictEqual(h.state.wprAppointments.length, 1, '重載失敗不可清空既有清單');
+  assert.notStrictEqual(h.state.wprCurrentReport, null);
+  h.elements.get('wpr-uploader').value = '測試';
+  await h.sandbox.wprSubmit();
+  assert.ok(!h.toasts.some((m) => String(m).includes('工作清單已更新')), '草稿仍可儲存');
+  assert.notStrictEqual(h.state.wprPendingSubmit, null, '應該進到儲存確認');
+  assert.ok(h.toasts.some((m) => String(m).includes('無法更新當日工作')));
+}
+
 function testLoadingStateIsNotShownAsEmptyDay() {
   const h = createHarness();
   h.sandbox.wprResetDayData();
@@ -177,6 +193,7 @@ Promise.resolve()
   .then(testKeyboardCannotBypassUploadLock)
   .then(testReopeningDropsSavedSelectionButKeepsDraft)
   .then(testSavedSelectionIsDetectedByReportIdEvenAfterDelete)
+  .then(testReloadFailureKeepsListSoDraftStaysSavable)
   .then(testLoadingStateIsNotShownAsEmptyDay)
   .then(testResetDayDataDropsStaleJobsAndSelection)
   .then(testSubmitRejectsJobFromAnotherDay)
