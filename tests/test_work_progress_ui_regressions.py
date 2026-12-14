@@ -199,3 +199,25 @@ def test_work_progress_create_moves_into_dialog_opened_by_button():
     assert '<details class="wpr-create-calendar-section">' in page
     assert ".wpr-create-overlay" in css and ".wpr-create-modal" in css
     assert ".wpr-history-jump" not in css and ".wpr-summary" in css
+
+
+def test_work_progress_create_dialog_runtime_contract():
+    """換日期 / 重開草稿不殘留舊工作、上傳中不可關窗、關窗讓慢回應失效、載入失敗不誤報「無工作」（codex 審查第 1 輪）。"""
+    result = subprocess.run(
+        ["node", str(ROOT / "tests/work_progress_create_dialog_runtime.test.js")],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=120,
+    )
+    assert result.returncode == 0, f"create dialog runtime failed:\n{result.stdout}\n{result.stderr}"
+    assert "work progress create dialog runtime ok" in result.stdout
+
+
+def test_work_progress_create_dialog_sits_below_toast_and_closes_with_escape():
+    """建立彈窗層級要低於 toast（錯誤提示不被蓋住）；Esc 可關窗但不搶走確認視窗。"""
+    css = (ROOT / "static/css/4-pages/work-progress.css").read_text(encoding="utf-8")
+    page = _read(WORK_PROGRESS_JS)
+    overlay_rule = next(line for line in css.splitlines() if ".wpr-create-overlay {" in line)
+    assert "z-index: var(--z-overlay)" in overlay_rule
+    assert "key !== 'Escape'" in page and "wpr-unsaved-overlay" in page

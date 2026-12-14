@@ -12,9 +12,6 @@
 [data-page="work-progress"] #content.wpr-content .wpr-page-header h1 { margin: 0; font-size: var(--fs-28); letter-spacing: -.02em; }
 [data-page="work-progress"] #content.wpr-content .wpr-section-heading p { color: var(--c-muted); margin: 6px 0 0; font-size: var(--fs-13); }
 [data-page="work-progress"] #content.wpr-content .wpr-hint { margin-top: 11px; color: var(--c-border-control); font-size: var(--fs-11); line-height: 1.5; }
-@media (min-width: 960px) {
-  [data-page="work-progress"] #content.wpr-content .wpr-history-card { grid-column: 1 / -1; }
-}
 [data-page="work-progress"] #content.wpr-content .wpr-card { background: var(--c-white); border: 1px solid var(--c-border); border-radius: var(--r-lg); padding: 20px; box-shadow: 0 3px 12px color-mix(in srgb, var(--c-primary-strong) 5%, transparent); }
 [data-page="work-progress"] #content.wpr-content .wpr-section-heading { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
 [data-page="work-progress"] #content.wpr-content .wpr-section-heading h2 { margin: 0; font-size: var(--fs-16); }
@@ -25,7 +22,7 @@
 [data-page="work-progress"] #content.wpr-content .wpr-field input[type="date"], [data-page="work-progress"] #content.wpr-content .wpr-field input[type="text"], [data-page="work-progress"] #content.wpr-content .wpr-field textarea, [data-page="work-progress"] #content.wpr-content .wpr-history-filters input { box-sizing: border-box; width: 100%; border: 1px solid var(--c-border-strong); border-radius: var(--r-md); background: var(--c-white); padding: 10px 11px; color: var(--c-text); font: inherit; }
 [data-page="work-progress"] #content.wpr-content .wpr-field textarea { resize: vertical; min-height: 108px; }
 [data-page="work-progress"] #content.wpr-content .wpr-create-progress-section, [data-page="work-progress"] #content.wpr-content .wpr-create-calendar-section { display: grid; gap: 7px; padding: 12px; border: 1px solid var(--c-border); border-radius: var(--r-md); background: var(--c-surface-2); }
-[data-page="work-progress"] #content.wpr-content .wpr-create-progress-section h3, [data-page="work-progress"] #content.wpr-content .wpr-create-calendar-section h3 { margin: 0; color: var(--c-primary-strong); font-size: var(--fs-14); }
+[data-page="work-progress"] #content.wpr-content .wpr-create-progress-section h3 { margin: 0; color: var(--c-primary-strong); font-size: var(--fs-14); }
 [data-page="work-progress"] #content.wpr-content .wpr-create-creator, [data-page="work-progress"] #content.wpr-content .wpr-create-source-hint { color: var(--c-muted); font-size: var(--fs-11); line-height: 1.5; }
 [data-page="work-progress"] #content.wpr-content .wpr-create-creator { color: var(--c-text-2); font-weight: var(--fw-medium); }
 [data-page="work-progress"] #content.wpr-content .wpr-create-calendar-grid { display: grid; gap: 7px; }
@@ -193,8 +190,9 @@
 [data-page="work-progress"] #content.wpr-content .wpr-create-row .wpr-readonly-permission { padding: 14px 16px; border: 1px dashed var(--c-border-strong); border-radius: var(--r-lg); background: var(--c-white); }
 [data-page="work-progress"] #content.wpr-content .wpr-create-row .wpr-readonly-permission-icon { display: none; }
 [data-page="work-progress"] #content.wpr-content .wpr-create-row .wpr-readonly-permission h2 { font-size: var(--fs-14); }
-[data-page="work-progress"] #content.wpr-content .wpr-create-overlay { position: fixed; inset: 0; z-index: var(--z-lightbox-under); display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(15,23,42,.55); }
+[data-page="work-progress"] #content.wpr-content .wpr-create-overlay { position: fixed; inset: 0; z-index: var(--z-overlay); display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(15,23,42,.55); }
 [data-page="work-progress"] #content.wpr-content .wpr-create-overlay[hidden] { display: none; }
+[data-page="work-progress"] #content.wpr-content .wpr-create-modal:focus { outline: none; }
 [data-page="work-progress"] #content.wpr-content .wpr-create-modal { display: flex; flex-direction: column; width: min(900px, 100%); max-height: 92vh; overflow: hidden; border-radius: var(--r-lg); background: var(--c-white); box-shadow: 0 20px 60px rgba(15,23,42,.3); }
 [data-page="work-progress"] #content.wpr-content .wpr-create-modal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--c-border); }
 [data-page="work-progress"] #content.wpr-content .wpr-create-modal-head h2 { margin: 0; font-size: var(--fs-16); }

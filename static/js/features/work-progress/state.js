@@ -2,6 +2,8 @@
 import { createKeyedRequestGuard, createRequestGuard } from '../../core/request-guard.js';
 export const wprHistoryPageSize = 20;   // 歷史清單每頁筆數（只有 work-progress 用）
 export const workProgressState = {
+  wprSubmitting: false,  // 儲存上傳中：此時不可返回修改、關窗或重開草稿
+  wprDayError: '',  // 載入當日工作失敗的訊息（空字串＝沒有錯誤）
   wprOnlyTodo: true,  // 建立表單只列尚未回報的工作（預設開）
   wprSelectedFiles: [], // 工作進度待上傳照片（含 file/previewUrl）
   wprAppointments: [],

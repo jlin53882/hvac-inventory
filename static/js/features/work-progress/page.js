@@ -8,7 +8,7 @@ import { wprClearPendingFiles, wprBindDropZone, wprRenderPendingPhotos } from '.
 import { wprCurrentUserName, wprIsoDate, wprTimeText, wprOptionalNoteHtml } from './format.js';
 import { wprLoadHistory, wprLoadKpi, wprSetHistoryMonth } from './history.js';
 import { wprHasUnsavedChanges, wprInstallBeforeUnload, wprRequestDraftReset, wprUpdateNoteCount } from './draft.js';
-import { wprLoadDay, wprRenderJobs } from './day.js';
+import { wprLoadDay, wprRenderJobs, wprResetDayData } from './day.js';
 
 
 /**
@@ -82,7 +82,7 @@ export async function renderWorkProgress() {
       </section>
     </div>
     <div class="wpr-create-overlay" id="wpr-create-overlay" hidden>
-      <div class="wpr-create-modal" role="dialog" aria-modal="true" aria-labelledby="wpr-create-title">
+      <div class="wpr-create-modal" id="wpr-create-modal" role="dialog" aria-modal="true" aria-labelledby="wpr-create-title" tabindex="-1">
         <div class="wpr-create-modal-head"><div><h2 id="wpr-create-title">建立工作進度</h2><p>選擇行事曆工作後填寫現場回報。</p></div><button type="button" class="btn btn--secondary btn--sm btn--icon wpr-create-close" data-action="wpr-create-close" aria-label="關閉">✕</button></div>
         <div class="wpr-create-body" id="wpr-create"></div>
       </div>
@@ -143,6 +143,7 @@ export function wprRenderCreate() {
       </div>
     </section>
     <button id="wpr-save" type="button" class="btn btn--primary btn--md wpr-save-button" disabled data-action="wpr-submit">儲存工作進度回報</button>`;
+  wprResetDayData();
   var onlyTodo = document.getElementById('wpr-only-todo');
   if (onlyTodo) onlyTodo.checked = workProgressState.wprOnlyTodo;
   var uploaderInput = document.getElementById('wpr-uploader');
@@ -159,6 +160,21 @@ export function wprRenderCreate() {
   wprRenderPendingPhotos();
 }
 
+var wprCreateEscapeInstalled = false;
+
+/**
+ * Let Esc close the create dialog, unless a confirmation or gallery sits on top of it.
+ * @param {KeyboardEvent} event - Keydown event.
+ * @returns {void} Function result.
+ */
+function wprCreateEscape(event) {
+  if (event.key !== 'Escape') return;
+  var overlay = document.getElementById('wpr-create-overlay');
+  if (!overlay || overlay.hidden) return;
+  if (['wpr-confirm-overlay', 'wpr-unsaved-overlay', 'wpr-pending-gallery-overlay'].some(function(id) { return document.getElementById(id); })) return;
+  wprCloseCreate();
+}
+
 /**
  * Show the create-progress dialog.
  * @returns {void} Function result.
@@ -167,6 +183,9 @@ export function wprOpenCreate() {
   var overlay = document.getElementById('wpr-create-overlay');
   if (!overlay || !wprCanCreate()) return;
   overlay.hidden = false;
+  if (!wprCreateEscapeInstalled) { document.addEventListener('keydown', wprCreateEscape); wprCreateEscapeInstalled = true; }
+  var modal = document.getElementById('wpr-create-modal');
+  if (modal) modal.focus();
 }
 
 /**
@@ -176,6 +195,9 @@ export function wprOpenCreate() {
 export function wprHideCreate() {
   var overlay = document.getElementById('wpr-create-overlay');
   if (overlay) overlay.hidden = true;
+  workProgressState.wprSelectGuard.invalidate();
+  var opener = document.querySelector('[data-action="wpr-create-open"]');
+  if (opener) opener.focus();
 }
 
 /**
@@ -183,6 +205,7 @@ export function wprHideCreate() {
  * @returns {void} Function result.
  */
 export function wprCloseCreate() {
+  if (workProgressState.wprSubmitting) return;
   if (wprHasUnsavedChanges()) { wprRequestDraftReset(wprHideCreate); return; }
   wprHideCreate();
 }
@@ -277,10 +300,12 @@ export function wprHandleDateChange() {
     wprRequestDraftReset(function() {
       if (dateInput) dateInput.value = nextDate;
       workProgressState.wprCurrentDateValue = nextDate;
+      wprResetDayData();
       wprLoadDay();
     }, previousDate);
     return;
   }
   workProgressState.wprCurrentDateValue = nextDate;
+  wprResetDayData();
   wprLoadDay();
 }

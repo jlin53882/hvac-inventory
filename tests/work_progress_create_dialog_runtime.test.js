@@ -1,0 +1,116 @@
+'use strict';
+
+// 建立工作進度彈窗的 runtime 契約：換日期 / 重開草稿不得殘留舊工作、上傳中不可關窗、關窗要讓慢回應失效。
+const assert = require('assert');
+const vm = require('vm');
+const { installApiClient, loadWorkProgress } = require('./support/frontend-runtime');
+
+/** 建立最小 DOM 與 vm sandbox，載入正式的 work-progress 模組。 */
+function createHarness() {
+  const elements = new Map();
+  const toasts = [];
+  const add = (id, props) => { elements.set(id, Object.assign({ id, innerHTML: '', textContent: '', value: '', hidden: false, disabled: false }, props)); };
+  ['wpr-job-list', 'wpr-selected-area', 'wpr-save', 'wpr-only-todo-text', 'wpr-note', 'wpr-uploader', 'wpr-note-count'].forEach((id) => add(id));
+  add('wpr-date', { value: '2026-12-14' });
+  add('wpr-create-overlay', { hidden: false });
+  add('wpr-create-modal', { focus() {} });
+  const document = {
+    body: { appendChild() {} },
+    createElement() { return { className: '', id: '', innerHTML: '', remove() {}, querySelectorAll() { return []; }, addEventListener() {} }; },
+    getElementById(id) { return elements.get(id) || null; },
+    querySelector() { return null; },
+    querySelectorAll() { return []; },
+    addEventListener() {},
+  };
+  const sandbox = {
+    document, window: { confirm: () => true, addEventListener() {} }, appState: { currentTab: 'work-progress' },
+    toast(message) { toasts.push(message); }, hasPerm: () => true, esc: (v) => String(v), jsStr: (v) => String(v),
+    console, Promise, URLSearchParams, setTimeout, clearTimeout, fetch() { return new Promise(() => {}); }, wprHistoryPageSize: 10,
+  };
+  installApiClient(vm.createContext(sandbox));
+  loadWorkProgress(sandbox);
+  return { sandbox, elements, toasts, state: sandbox.workProgressState };
+}
+
+function seedPreviousDay(h) {
+  h.state.wprAppointments = [{ id: 1, client_name: '昨天的客戶', service_name: '保養' }];
+  h.state.wprReportsByAppointment = { 1: { id: 9 } };
+  h.state.wprCurrentReport = { appointment_id: 1, appointment: h.state.wprAppointments[0] };
+  h.elements.get('wpr-selected-area').hidden = false;
+  h.elements.get('wpr-selected-area').innerHTML = '<div>已選工作</div>';
+  h.elements.get('wpr-save').disabled = false;
+}
+
+function testResetDayDataDropsStaleJobsAndSelection() {
+  const h = createHarness();
+  seedPreviousDay(h);
+  const token = h.state.wprSelectGuard.next();
+  h.sandbox.wprResetDayData();
+  assert.deepStrictEqual(Array.from(h.state.wprAppointments), []);
+  assert.deepStrictEqual(Object.keys(h.state.wprReportsByAppointment), []);
+  assert.strictEqual(h.state.wprCurrentReport, null);
+  assert.strictEqual(h.elements.get('wpr-selected-area').hidden, true);
+  assert.strictEqual(h.elements.get('wpr-save').disabled, true);
+  assert.ok(h.elements.get('wpr-job-list').innerHTML.includes('載入當日工作中'));
+  assert.strictEqual(h.state.wprSelectGuard.isCurrent(token), false, '進行中的選取請求必須失效');
+}
+
+async function testSubmitRejectsJobFromAnotherDay() {
+  const h = createHarness();
+  seedPreviousDay(h);
+  h.state.wprAppointments = [{ id: 2 }];
+  h.state.wprReportsByAppointment = {};
+  h.elements.get('wpr-uploader').value = '測試';
+  await h.sandbox.wprSubmit();
+  assert.ok(h.toasts.some((m) => String(m).includes('工作清單已更新')));
+  assert.strictEqual(h.state.wprPendingSubmit, null);
+}
+
+function testCreateDialogCannotCloseWhileUploading() {
+  const h = createHarness();
+  h.state.wprSubmitting = true;
+  h.sandbox.wprCloseCreate();
+  assert.strictEqual(h.elements.get('wpr-create-overlay').hidden, false);
+  h.state.wprSubmitting = false;
+  h.sandbox.wprCloseCreate();
+  assert.strictEqual(h.elements.get('wpr-create-overlay').hidden, true);
+}
+
+function testHidingDialogInvalidatesSlowSelection() {
+  const h = createHarness();
+  const token = h.state.wprSelectGuard.next();
+  h.sandbox.wprHideCreate();
+  assert.strictEqual(h.state.wprSelectGuard.isCurrent(token), false);
+}
+
+function testDiscardingDraftClearsSelectedJobHighlight() {
+  const h = createHarness();
+  seedPreviousDay(h);
+  h.state.wprReportsByAppointment = {};
+  h.sandbox.wprRenderJobs();
+  assert.ok(h.elements.get('wpr-job-list').innerHTML.includes('is-selected'));
+  h.sandbox.wprDiscardAndLeave();
+  assert.strictEqual(h.state.wprCurrentReport, null);
+  assert.ok(!h.elements.get('wpr-job-list').innerHTML.includes('is-selected'), '放棄草稿後清單不可仍顯示已選');
+}
+
+function testDayLoadErrorIsNotShownAsEmptyDay() {
+  const h = createHarness();
+  h.state.wprDayError = '連線失敗';
+  h.sandbox.wprRenderJobs();
+  assert.ok(h.elements.get('wpr-job-list').innerHTML.includes('無法載入當日工作'));
+  h.state.wprDayError = '';
+  h.sandbox.wprRenderJobs();
+  assert.ok(h.elements.get('wpr-job-list').innerHTML.includes('此日期尚無工作安排'));
+  assert.ok(h.elements.get('wpr-only-todo-text').textContent.includes('（0）'), '沒有工作的日期要更新待回報數');
+}
+
+Promise.resolve()
+  .then(testResetDayDataDropsStaleJobsAndSelection)
+  .then(testSubmitRejectsJobFromAnotherDay)
+  .then(testCreateDialogCannotCloseWhileUploading)
+  .then(testHidingDialogInvalidatesSlowSelection)
+  .then(testDiscardingDraftClearsSelectedJobHighlight)
+  .then(testDayLoadErrorIsNotShownAsEmptyDay)
+  .then(() => console.log('work progress create dialog runtime ok'))
+  .catch((error) => { console.error(error.stack || error); process.exitCode = 1; });
