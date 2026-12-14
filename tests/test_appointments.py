@@ -1808,8 +1808,23 @@ def test_update_to_all_day_and_back(client):
     assert r.status_code == 200, r.text
     assert r.json()["all_day"] is True and r.json()["start_time"] == ""
     r2 = client.put(f"/api/appointments/{created['id']}",
-                    json=_appt_body(start_time="13:00", end_time="14:00"))
+                    json=_appt_body(all_day=False, start_time="13:00", end_time="14:00"))
     assert r2.json()["all_day"] is False and r2.json()["start_time"] == "13:00"
+
+
+def test_update_without_all_day_field_keeps_existing_value(client):
+    """舊版前端編輯時不會送 all_day：不可把全天默默改回一般時段（codex F01）"""
+    created = client.post("/api/appointments", json=_appt_body(all_day=True)).json()
+    r = client.put(f"/api/appointments/{created['id']}", json=_appt_body(client_name="改名"))
+    assert r.status_code == 200, r.text
+    assert r.json()["all_day"] is True and r.json()["client_name"] == "改名"
+
+
+def test_invalid_calendar_date_rejected(client):
+    """2026-02-30 不是真實日期：新增與更新都要 400（codex F02）"""
+    assert client.post("/api/appointments", json=_appt_body(date="2026-02-30")).status_code == 400
+    created = client.post("/api/appointments", json=_appt_body()).json()
+    assert client.put(f"/api/appointments/{created['id']}", json=_appt_body(date="2026-13-01")).status_code == 400
 
 
 def test_daily_report_writes_all_day_label(client):

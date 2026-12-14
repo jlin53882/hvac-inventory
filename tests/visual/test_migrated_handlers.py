@@ -23,7 +23,8 @@ def test_calendar_opens_in_list_view_with_every_day(page, live_server):
     harness.open_tab(page, live_server, "calendar")
     assert page.locator("#cal-list-view").is_visible()
     assert not page.locator("#cal-main-grid").is_visible()
-    assert page.locator("#cal-list-body .cal-list-day").count() == 30  # ?month=2026-09
+    for day in range(1, 31):  # ?month=2026-09：每一天都要有一列（不只算數量）
+        assert page.locator(f'#cal-list-body .cal-list-day[data-date="2026-09-{day:02d}"]').count() == 1
     page.locator('.cal-list-date[data-date="2026-09-16"]').click()
     page.wait_for_selector('.cal-list-day[data-date="2026-09-16"][data-selected="true"]')
     page.locator('[data-action="cal-view"][data-view="month"]').click()

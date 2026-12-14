@@ -874,10 +874,28 @@ def _dequeue_snapshot(ref: _QueueRef) -> None:
         conn.commit()
 
 
+def _patch_body(event: dict) -> dict:
+    """PATCH 專用：Google 會合併巢狀物件，時段↔全天互轉時要明確清掉另一種欄位
+    （codex U01）。只用在 patch，不放進 build_event，以免改變 hash 觸發全量重送。"""
+    body = dict(event)
+    for k in ("start", "end"):
+        part = body.get(k)
+        if not isinstance(part, dict):
+            continue
+        part = dict(part)
+        if "date" in part:
+            part.setdefault("dateTime", None)
+            part.setdefault("timeZone", None)
+        elif "dateTime" in part:
+            part.setdefault("date", None)
+        body[k] = part
+    return body
+
+
 def _remote_upsert(svc, cal_id: str, appt_id: int, key_id: int, gid: str, event: dict):
     """C/U 的遠端寫入：有 remote id → patch；沒有 → 以穩定 id insert。回傳 (gid, created_new)。"""
     if gid:
-        svc.events().patch(calendarId=cal_id, eventId=gid, body=event).execute()
+        svc.events().patch(calendarId=cal_id, eventId=gid, body=_patch_body(event)).execute()
         return gid, False
     stable_id = stable_event_id(appt_id, key_id)
     # 2026-09-16 fix：events().insert() 的 Python client 不接受
@@ -895,7 +913,7 @@ def _remote_upsert(svc, cal_id: str, appt_id: int, key_id: int, gid: str, event:
         if _http_status(insert_error) != 409:
             raise
         svc.events().patch(
-            calendarId=cal_id, eventId=stable_id, body=event
+            calendarId=cal_id, eventId=stable_id, body=_patch_body(event)
         ).execute()
         return stable_id, False
     return (created.get("id") if isinstance(created, dict) else None) or stable_id, True

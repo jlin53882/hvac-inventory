@@ -629,7 +629,8 @@ def create_work_progress(
                     (
                         appointment_id, report_date, user["id"], uploader_name,
                         note, appointment["client_name"], appointment["address"] or "",
-                        appointment["service_name"] or "", appointment["start_time"] or "",
+                        appointment["service_name"] or "",
+                        "全天" if appointment["all_day"] else (appointment["start_time"] or ""),
                         appointment["end_time"] or "", appointment["note"] or "",
                     ),
                 )

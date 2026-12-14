@@ -8,6 +8,7 @@ import {
 } from './appt-modal.js';
 import { calSearch } from './search.js';
 import { calSetView } from './view-mode.js';
+import { calendarState } from './state.js';
 import { calAddSvc, calDelSvc, calSetColor, calSetTab, calUpdSvc, calUpdSvcActive } from './settings-modal.js';
 import {
   calChangeMonth, calClearSearch, calExport, calJumpToDate, calPickDate, calPickToday, calRetryLoad, calSelectDate, calShiftDay,
@@ -30,7 +31,11 @@ const CAL_ACTIONS = {
     keydown: function(el, event) { if (event.key === 'Enter' || event.key === ' ') el.click(); },
   },
   'cal-month': { click: function(el) { calChangeMonth(Number(el.dataset.delta)); } },
-  'cal-view': { click: function(el) { calSetView(el.dataset.view); } },
+  'cal-view': { click: function(el) {
+    // 搜尋模式中手動切換檢視 = 結束搜尋（codex F06），避免結果與清單同時顯示
+    if (calendarState.calSearchMode) calClearSearch();
+    calSetView(el.dataset.view);
+  } },
   'cal-today': { click: function() { calPickToday(); } },
   'cal-day': { click: function(el) { calShiftDay(Number(el.dataset.delta)); } },
   'cal-export': { click: function() { calExport(); } },

@@ -400,7 +400,7 @@ def test_calendar_time_optional():
     assert "const t = (f && f.start_time) || '';" in js     # 回填：無時間留空
     assert "const timeVal = !allDay && hh && mm ? hh + ':' + mm : '';" in js  # 選「--」或全天 → 空字串
     assert "start_time: timeVal," in js and "end_time: timeVal," in js
-    assert "if (e.start_time) {" in js                   # 月曆格無時間不顯示時間行
+    assert "if (e.all_day || e.start_time) {" in js                   # 月曆格無時間不顯示時間行
     assert "'未指定時間'" in js and "calTimeLabel" in js    # 明細卡無時間顯示 fallback
     assert "(e.start_time || '99:99')" in js                # 空時間排最後（全天排最前，見 calEventsOfDate）
     assert "'09:00'" not in js.split("const t =")[1].split("const timeVal")[0]  # 新增不再預設 09:00

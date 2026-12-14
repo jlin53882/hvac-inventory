@@ -41,8 +41,21 @@ def _id_chunks(ids):
         yield values[start:start + _QUERY_CHUNK_SIZE]
 
 
-def _normalize_all_day(body) -> None:
-    """2026-12-14：全天派工不帶時間——start/end 一律清空（不做時間格式檢查、不參與衝突檢查）。"""
+def _check_date(date: str) -> None:
+    """日期必須是真實存在的 YYYY-MM-DD（2026-12-14 codex F02：2026-02-30 曾可存入，全天同步時才爆）。"""
+    try:
+        datetime.date.fromisoformat(date or "")
+    except ValueError:
+        raise HTTPException(400, "日期格式錯誤，請使用有效的 YYYY-MM-DD")
+
+
+def _normalize_all_day(body, current: bool = False) -> None:
+    """2026-12-14：全天派工不帶時間——start/end 一律清空（不做時間格式檢查、不參與衝突檢查）。
+    body.all_day 為 None（舊版前端沒送此欄位）時沿用 current（更新）或 False（新增），
+    避免舊頁面編輯時把全天默默改回一般時段（codex F01）。"""
+    if body.all_day is None:
+        body.all_day = current
+    _check_date(body.date)
     if body.all_day:
         body.start_time = ""
         body.end_time = ""
@@ -531,7 +544,12 @@ def create_appointment(body: AppointmentIn, user: dict = Depends(require_perm("c
 
 @router.put("/api/appointments/{appt_id}")
 def update_appointment(appt_id: int, body: AppointmentIn, user: dict = Depends(require_perm("cal-mgmt"))):
-    _normalize_all_day(body)
+    if body.all_day is None:
+        with db_session() as _c:
+            _r = _c.execute("SELECT all_day FROM appointments WHERE id=?", (appt_id,)).fetchone()
+        _normalize_all_day(body, bool(_r["all_day"]) if _r else False)
+    else:
+        _normalize_all_day(body)
     _validate_time(body.start_time, body.end_time)
     if not body.client_name.strip():
         raise HTTPException(400, "請填客戶 / 案場")

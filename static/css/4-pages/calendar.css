@@ -75,7 +75,6 @@
 [data-page="calendar"] .cal-toolbar-title { margin: 0; font-size: var(--fs-20); color: var(--c-text); white-space: nowrap; }
 [data-page="calendar"] .cal-toolbar .cal-month-header { margin-bottom: 0; gap: 7px; justify-content: flex-end; }
 [data-page="calendar"] .cal-load-state:empty { display: none; }
-[data-page="calendar"] .cal-legend { margin-top: 0; padding-top: 0; border-top: 0; }
 /* 清單檢視：左欄週幾／日期，右欄派工卡片（沒派工的日子顯示「當天沒有派工」） */
 [data-page="calendar"] .cal-list-view { min-width: 0; }
 [data-page="calendar"] .cal-list-day { display: flex; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--c-border); scroll-margin-top: 64px; }
@@ -126,8 +125,6 @@
 [data-page="calendar"] .cal-client { font-weight: var(--fw-bold); margin: 2px 0; font-size: var(--fs-13); }
 [data-page="calendar"] .cal-addr { font-size: var(--fs-11); color: var(--c-muted); }
 [data-page="calendar"] .cal-note { font-size: var(--fs-11); color: var(--c-muted); }
-[data-page="calendar"] .cal-who { font-size: var(--fs-11); font-weight: var(--fw-bold); display: inline-flex; align-items: center; gap: 4px; margin-right: 6px; }
-[data-page="calendar"] .cal-who-dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
 [data-page="calendar"] .cal-conflict { background: var(--c-danger-soft); color: var(--c-danger); border: 1px solid var(--c-danger-border); border-radius: var(--r-sm); padding: 8px 10px; font-size: var(--fs-12); margin-bottom: 12px; display: none; }
 [data-page="calendar"] .cal-person-list { display: flex; flex-direction: column; gap: 6px; }
 [data-page="calendar"] .cal-person-opt { display: flex; align-items: center; gap: 8px; padding: 7px 9px; border: 1px solid var(--c-border); border-radius: var(--r-md); cursor: pointer; font-size: var(--fs-13); }
@@ -206,7 +203,6 @@
 [data-page="calendar"] .cal-sync-err-full pre { margin: 0; padding: 8px 10px; background: var(--c-surface-2); border: 1px solid var(--c-border); border-radius: var(--r-sm); font-size: var(--fs-12); white-space: pre-wrap; word-break: break-all; max-height: 120px; overflow-y: auto; }
 [data-page="calendar"] .cal-sync-err-suggestion { margin-top: 10px; padding: 8px 10px; background: var(--c-primary-soft); border-left: 3px solid var(--c-primary); border-radius: 0 var(--r-sm) var(--r-sm) 0; font-size: var(--fs-12); color: var(--c-primary); line-height: 1.5; }
 [data-page="calendar"] .cal-client { margin: 7px 0 3px; color: var(--c-text); font-size: var(--fs-14); font-weight: var(--fw-bold); }
-[data-page="calendar"] .cal-assignees { margin-bottom: 4px; }
 [data-page="calendar"] .cal-addr { font-size: var(--fs-13); color: var(--c-muted); }
 [data-page="calendar"] .cal-note { min-height: 18px; margin-top: 4px; color: var(--c-text-2); font-size: var(--fs-13); line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
 [data-page="calendar"] .cal-event-footer { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--c-surface-2); }
@@ -221,7 +217,7 @@
 [data-page="calendar"] .cal-helper-panel { margin-top: 12px; padding: 12px 14px; border: 1px solid var(--c-primary-soft); border-radius: var(--r-md); background: var(--c-white); color: var(--c-text-2); font-size: var(--fs-12); }
 [data-page="calendar"] .cal-helper-panel strong { color: var(--c-primary); }
 [data-page="calendar"] .cal-helper-panel ul { margin: 6px 0 0 18px; padding: 0; line-height: 1.6; }
-[data-page="calendar"] .cal-legend { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--c-surface-2); color: var(--c-muted); font-size: var(--fs-11); }
+[data-page="calendar"] .cal-legend { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; color: var(--c-muted); font-size: var(--fs-11); }
 [data-page="calendar"] .cal-legend-item { display: inline-flex; align-items: center; gap: 5px; }
 [data-page="calendar"] .cal-legend-dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
 [data-page="calendar"] .cal-search-empty { padding: 10px 0; color: var(--c-muted); font-size: var(--fs-13); text-align: center; }

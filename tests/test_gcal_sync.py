@@ -70,6 +70,16 @@ class TestBuildEvent:
     def _make_assignees(self):
         return [{"id": 1, "name": "管理員", "color": "#1a73e8"}]
 
+    def test_patch_body_clears_other_time_fields(self):
+        """時段↔全天互轉的 PATCH 要明確清掉另一種欄位；build_event 本身不變（hash 不動）（codex U01）"""
+        from app.services.gcal_sync import _patch_body, build_event
+        ass = self._make_assignees()
+        allday = _patch_body(build_event(self._make_appt(all_day=True, start_time="", end_time=""), ass))
+        assert allday["start"]["dateTime"] is None and allday["start"]["timeZone"] is None
+        timed = _patch_body(build_event(self._make_appt(), ass))
+        assert timed["start"]["date"] is None and timed["end"]["date"] is None
+        assert "dateTime" not in build_event(self._make_appt(all_day=True, start_time="", end_time=""), ass)["start"]
+
     def test_all_day_event_uses_date_fields(self):
         """全天派工 -> Google 全天事件（date；end 為排他的隔天），且 hash 與定時事件不同"""
         from app.services.gcal_sync import build_event, compute_event_hash

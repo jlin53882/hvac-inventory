@@ -283,6 +283,7 @@ LEAK_SCENARIOS = [
     ("stocktake", "stocktake", "stocktake", None),
     ("kit", "kit", "kit", None),
     ("calendar", "calendar", "calendar", None),
+    ("calendar-month", "calendar", "calendar", "document.querySelector('[data-view=\"month\"]').click()"),
     ("work-progress", "work-progress", "work-progress", None),
     ("signed-reports", "signed-reports", "signed-reports", None),
     ("quotation", "quotation", "quotation", None),

@@ -226,10 +226,10 @@ export function calRenderMonth() {
       const t = document.createElement('span');
       t.className = 'cal-evt cal-service-' + calServiceTone(e.service_name);
       // Desktop compact event：時間、服務與客戶同列，cell 內不換行不溢出。
-      if (e.start_time) {
+      if (e.all_day || e.start_time) {
         const timeEl = document.createElement('span');
         timeEl.className = 'cal-evt-time';
-        timeEl.textContent = e.start_time;
+        timeEl.textContent = e.all_day ? '全天' : e.start_time;
         t.appendChild(timeEl);
       }
       const bodyEl = document.createElement('span');
