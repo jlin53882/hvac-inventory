@@ -127,6 +127,7 @@ import * as m87 from '../features/work-progress/state.js';
 import * as m88 from '../features/work-progress/upload.js';
 import * as m89 from '../features/work-progress/export.js';
 import * as m90 from '../features/shell/version-check.js';
+import * as m91 from '../features/calendar/view-mode.js';
 
 window.__hvac = Object.freeze({
   'components/card.js': m0,
@@ -157,6 +158,7 @@ window.__hvac = Object.freeze({
   'features/calendar/state.js': m25,
   'features/calendar/sync-status.js': m26,
   'features/calendar/view.js': m27,
+  'features/calendar/view-mode.js': m91,
   'features/inventory/actions.js': m28,
   'features/inventory/add-modal.js': m29,
   'features/inventory/adjust.js': m30,

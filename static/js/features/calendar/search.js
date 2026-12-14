@@ -3,8 +3,9 @@
 import { apiFetch } from '../../core/api-client.js';
 import { CAL_WEEK } from './state.js';
 import { esc, toast } from '../../core/utils.js';
-import { _parseLocalDate, calServiceTone } from './format.js';
+import { _parseLocalDate, calServiceTone, calTimeLabel } from './format.js';
 import { calendarState } from './state.js';
+import { calSetView } from './view-mode.js';
 
 var calSearchViewportBound = false;
 
@@ -119,7 +120,7 @@ export function calRenderSearchResults(items) {
     const assigneeHtml = assignees ? `<span>👤 ${assignees}</span>` : '';
     const addressHtml = e.address ? `<span>📍 ${esc(e.address)}</span>` : '';
     const noteHtml = e.note ? `<span>📝 ${esc(e.note)}</span>` : '';
-    return `<article class="cal-search-item" data-date="${esc(e.date || '')}" role="button" tabindex="0" data-action="cal-jump-date"><div class="cal-search-item-date"><span>${esc(calSearchDateLabel(e.date))}</span><strong>${esc(e.start_time || '未指定時間')}</strong></div><div class="cal-search-item-body"><div class="cal-search-item-title">${esc(e.client_name || '未命名派工')}</div><div class="cal-search-item-tags">${service}${assigneeHtml}</div><div class="cal-search-item-extra">${addressHtml}${noteHtml}</div></div></article>`;
+    return `<article class="cal-search-item" data-date="${esc(e.date || '')}" role="button" tabindex="0" data-action="cal-jump-date"><div class="cal-search-item-date"><span>${esc(calSearchDateLabel(e.date))}</span><strong>${esc(calTimeLabel(e))}</strong></div><div class="cal-search-item-body"><div class="cal-search-item-title">${esc(e.client_name || '未命名派工')}</div><div class="cal-search-item-tags">${service}${assigneeHtml}</div><div class="cal-search-item-extra">${addressHtml}${noteHtml}</div></div></article>`;
   }).join('');
   const body = itemHtml || '<div class="cal-search-empty"><div class="cal-empty-icon" aria-hidden="true">🔍</div><strong>沒有符合條件的派工</strong><p>請調整日期或關鍵字後重新搜尋。</p><button class="btn btn--secondary btn--sm btn-sm" type="button" data-action="cal-clear-search">清除搜尋</button></div>';
   el.innerHTML = `<div class="cal-search-panel-header"><div class="cal-search-header-row"><strong>🔍 搜尋結果</strong><span class="cal-search-count">共 ${list.length} 筆</span><button class="btn btn--secondary btn--sm cal-search-exit" type="button" data-action="cal-clear-search">× 結束搜尋</button></div><div class="cal-search-meta">${keyword} · ${range}</div></div><div class="cal-search-list">${body}</div>`;
@@ -143,7 +144,7 @@ export function calRenderMobileSearchResults(items) {
     html += '<div class="cal-search-item cal-msearch-item" data-date="' + esc(e.date) + '" data-action="cal-jump-date">' +
       '<div class="cal-msearch-title">' + esc(e.client_name) + '</div>' +
       '<div class="cal-msearch-time">' +
-      (esc(e.date) || '') + (e.start_time ? ' ' + esc(e.start_time) + (e.end_time ? '~' + esc(e.end_time) : '') : '') +
+      (esc(e.date) || '') + (e.all_day ? ' 全天' : e.start_time ? ' ' + esc(e.start_time) + (e.end_time && e.end_time !== e.start_time ? '~' + esc(e.end_time) : '') : '') +
       (e.service_name ? ' [' + esc(e.service_name) + ']' : '') +
       '</div>' +
       (names ? '<div class="cal-msearch-meta">👤 ' + names + '</div>' : '') +
@@ -160,6 +161,11 @@ export async function calSearch() {
   const q = document.getElementById('cal-search-q').value.trim();
   const requestToken = calendarState.calSearchGuard.next();
   if (!from && !to && !q) { toast('請輸入搜尋條件', 'error'); return; }
+  // 搜尋結果沿用月曆版面的右側面板／手機頂部區塊顯示：清單檢視下先切到月曆，結束搜尋時再切回來。
+  if (calendarState.calView === 'list') {
+    calendarState.calViewBeforeSearch = 'list';
+    calSetView('month');
+  }
   const desktop = calIsDesktopViewport();
   calendarState.calSearchMeta = { from, to, q };
   if (desktop) calRenderSearchLoading();

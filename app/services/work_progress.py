@@ -10,7 +10,7 @@ def sync_work_progress_snapshot_for_appointment(conn, appointment_id: int) -> No
     deletion later freezes the last synced snapshot through ON DELETE SET NULL.
     """
     appointment = conn.execute(
-        """SELECT a.date, a.client_name, a.address, a.start_time, a.end_time,
+        """SELECT a.date, a.client_name, a.address, a.start_time, a.end_time, a.all_day,
                   a.note, s.name AS service_name
            FROM appointments a
            LEFT JOIN service_types s ON s.id=a.service_type_id
@@ -35,7 +35,7 @@ def sync_work_progress_snapshot_for_appointment(conn, appointment_id: int) -> No
             appointment["client_name"],
             appointment["address"] or "",
             appointment["service_name"] or "",
-            appointment["start_time"] or "",
+            "全天" if appointment["all_day"] else (appointment["start_time"] or ""),
             appointment["end_time"] or "",
             appointment["note"] or "",
             appointment_id,

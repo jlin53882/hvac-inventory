@@ -71,7 +71,7 @@ def build_daily_report(date_str: str, day_events: list, engineers: list = None):
         r = b["data"]
         ws.cell(row=r, column=1).value = i + 1
         # 2026-08-13 Sarah：只寫開始時間，不用結束時間 → 日報表時間欄只填 start_time
-        ws.cell(row=r, column=2).value = excel_safe(e["start_time"])
+        ws.cell(row=r, column=2).value = "全天" if e.get("all_day") else excel_safe(e["start_time"])
         ws.cell(row=r, column=3).value = excel_safe(e["client_name"])
         check_col = SVC_CHECK_COL.get(e["service_type_id"])
         if check_col:

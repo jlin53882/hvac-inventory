@@ -20,6 +20,8 @@ export const CAL_WEEK = Object.freeze(['日', '一', '二', '三', '四', '五',
 export const calendarState = {
   calMonth: parseCalendarMonth(location.search), // 目前檢視的月份（網址 ?month= 的初始值）
   calSelected: new Date(), // 選取的日期
+  calView: 'list', // 2026-12-14：主畫面檢視（'list' 逐日清單 | 'month' 月曆）；一打開預設清單
+  calViewBeforeSearch: '', // 進入搜尋前的檢視（搜尋結果用月曆版面顯示，結束搜尋時回到這個檢視）
   calEvents: [], // 當月/當日行程
   calTodayEvents: [], // 今日派工（KPI 用，沿用既有 date API）
   calLoadError: '', // 行事曆資料載入錯誤

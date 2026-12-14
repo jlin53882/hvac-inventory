@@ -67,6 +67,9 @@ def client(tmp_path, monkeypatch):
 # - 數字/算術/布林/常數三元/程式內變數/內部 HTML 參數（呼叫端已消毒）
 # - 新檔案/新內插若不在清單 → 測試紅 → 人工審核（安全則加這裡，否則補 esc()）
 REVIEWED_SAFE_BODIES = {
+    # 行事曆清單檢視（2026-12-14）：cards 與 calEventCardHtml(...) 是 calEventCardHtml 組好的卡片 HTML，
+    # 其中每個欄位（客戶、地址、備註、建立者…）都已在函式內逐項 esc()。
+    "cards", "calEventCardHtml(e, isViewer)",
     # 報價單內部分頁（2026-09-09）：active 只由固定模式傳入，輸出皆為固定 class/文字。
     "active === 'quotation' ? 'is-active' : ''", "active === 'upload' ? 'is-active' : ''", "quoteModeTabs('quotation')",
     # 檔案上傳清單（issue #39）：headerHtml 只由頁面設定傳入固定 HTML（報價單上傳為 quoteModeTabs('upload')）。

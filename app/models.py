@@ -323,6 +323,7 @@ class AppointmentIn(BaseModel):
     date: str
     start_time: Optional[str] = ""   # 2026-08-14 Sarah：派工時間選填（兩欄皆空=未指定時間）
     end_time: Optional[str] = ""
+    all_day: Optional[bool] = None            # 2026-12-14：全天派工（True 時忽略 start/end 並存空字串）
     note: str = ""
     user_ids: List[int] = []
     updated_at: Optional[str] = None  # 2026-08-14 樂觀鎖：前端編輯派工時的 updated_at 快照

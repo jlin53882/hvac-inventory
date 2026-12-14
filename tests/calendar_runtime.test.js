@@ -53,6 +53,9 @@ function createDocument() {
       createElement() {
         return new FakeElement();
       },
+      // 清單／月曆檢視切換（view-mode.js）用：本測試沒有檢視切換按鈕與清單日列
+      querySelectorAll() { return []; },
+      querySelector() { return null; },
     },
   };
 }
@@ -151,7 +154,7 @@ function createContext() {
   context.calendarState.calMonth = month;
   context.calendarState.calSelected = new Date(today.getFullYear(), today.getMonth(), today.getDate());
   // issue #39：頁面外殼 renderCalendar 在 features/calendar/page.js
-  loadModules(context, 'features/calendar/format.js', 'features/calendar/sync-status.js', 'features/calendar/search.js',
+  loadModules(context, 'features/calendar/format.js', 'features/calendar/sync-status.js', 'features/calendar/view-mode.js', 'features/calendar/search.js',
     'features/calendar/view.js', 'features/calendar/appt-modal.js', 'features/calendar/page.js');
 
   // Page-entry dependencies outside this finding are kept minimal: the actual
@@ -272,6 +275,7 @@ async function assertCalendarLoad(context, state) {
   assert.strictEqual(create.body.start_time, '');
   assert.strictEqual(create.body.end_time, '');
   assert.deepStrictEqual(create.body.user_ids, []);
+  assert.strictEqual(create.body.all_day, false, '沒勾全天 → all_day=false');
   assert.strictEqual(calls.refreshes, 4, 'Calendar create must refresh once after page-open and edit');
 
   // Delete follows the production DELETE path and refreshes after success.
@@ -290,6 +294,63 @@ async function assertCalendarLoad(context, state) {
   assert(calls.toasts.includes('✅ 行程已更新'), 'Edit success toast should be emitted');
   assert(calls.toasts.includes('✅ 行程已新增'), 'Create success toast should be emitted');
   assert(calls.toasts.includes('🗑 已刪除'), 'Delete success toast should be emitted');
+
+  // 2026-12-14 全天：勾選後送出 all_day=true 且不帶時間（即使時間下拉還留著值）
+  context.calOpenAppt();
+  get('cal-f-client').value = '全天客戶';
+  get('cal-f-hour').value = '09';
+  get('cal-f-minute').value = '30';
+  get('cal-f-allday').checked = true;
+  await context.calSubmitAppt();
+  const allDayPost = calls.requests.filter(request => request.method === 'POST').at(-1);
+  assert.strictEqual(allDayPost.body.all_day, true);
+  assert.strictEqual(allDayPost.body.start_time, '');
+  assert.strictEqual(allDayPost.body.end_time, '');
+  // 編輯全天派工 → 勾選回填、時間下拉停用
+  context.calendarState.calEvents = [{ id: 31, client_name: 'A', date: '2026-09-21', start_time: '', end_time: '', all_day: true, user_ids: [], service_type_id: null }];
+  context.calOpenAppt(31);
+  assert.strictEqual(get('cal-f-allday').checked, true);
+  assert.strictEqual(get('cal-f-hour').disabled, true);
+
+  // 時間顯示：全天 / 單一時間（舊資料結束=開始）/ 範圍 / 未指定
+  assert.strictEqual(context.calTimeLabel({ all_day: true, start_time: '09:00' }), '全天');
+  assert.strictEqual(context.calTimeLabel({ start_time: '07:40', end_time: '07:40' }), '07:40');
+  assert.strictEqual(context.calTimeLabel({ start_time: '07:40', end_time: '08:30' }), '07:40 – 08:30');
+  assert.strictEqual(context.calTimeLabel({ start_time: '', end_time: '' }), '未指定時間');
+
+  // 同一天：全天排最前面，其次依時間，沒填時間排最後
+  context.calendarState.calEvents = [
+    { id: 1, date: '2026-09-05', start_time: '', end_time: '', all_day: false },
+    { id: 2, date: '2026-09-05', start_time: '13:00', end_time: '13:00', all_day: false },
+    { id: 3, date: '2026-09-05', start_time: '', end_time: '', all_day: true },
+  ];
+  assert.deepStrictEqual(context.calEventsOfDate('2026-09-05').map(e => e.id), [3, 2, 1]);
+
+  // 清單檢視：整個月每天一列（沒派工顯示「當天沒有派工」）、卡片沒有負責人、編輯刪除常駐
+  context.calendarState.calLoadError = null;
+  context.calendarState.calMonth = new Date(2026, 8, 1);
+  context.calendarState.calSelected = new Date(2026, 8, 5);
+  context.calendarState.calEvents = [
+    { id: 3, date: '2026-09-05', client_name: '甲客戶', service_name: '施工', start_time: '', end_time: '', all_day: true,
+      address: '某地址', note: '', created_by_name: '管理員', created_at: '2026-09-01 02:00:00',
+      assignees: [{ id: 1, name: '不該顯示的負責人' }], user_ids: [1] },
+  ];
+  context.calRenderList();
+  const listHtml = get('cal-list-body').innerHTML;
+  assert.strictEqual((listHtml.match(/class="cal-list-day/g) || []).length, 30, '9 月 30 天每天一列');
+  assert.strictEqual((listHtml.match(/當天沒有派工/g) || []).length, 29);
+  assert(listHtml.includes('全天') && listHtml.includes('cal-service-blue'), '全天卡片用施工實色');
+  assert(listHtml.includes('data-selected="true"'), '選取日有標記');
+  assert(!listHtml.includes('不該顯示的負責人'), '卡片不顯示負責人');
+  assert(listHtml.includes('data-action="cal-appt-open"') && listHtml.includes('data-action="cal-appt-delete"'), '編輯／刪除常駐');
+  assert(listHtml.includes('建立：管理員'), '保留建立者與時間');
+
+  // 沒有負責人派工的同步標籤：直接說結果
+  const label = counts => context.calFallbackSyncLabel({ fallback_target_count: 4, ...counts });
+  assert.strictEqual(label({ fallback_synced_count: 4, fallback_failed_count: 0, fallback_pending_count: 0 }), '✅ 已同步至 4 個 Google 行事曆');
+  assert.strictEqual(label({ fallback_synced_count: 3, fallback_failed_count: 1, fallback_pending_count: 0 }), '❌ 3/4 已同步，1 個失敗');
+  assert.strictEqual(label({ fallback_synced_count: 2, fallback_failed_count: 0, fallback_pending_count: 2 }), '⏳ 同步中（2/4）');
+  assert.strictEqual(label({}), '同步至全部有效 Google 行事曆（4 個）', '舊 API 沒有逐 Key 計數 → 維持原文字');
 
   console.log('calendar runtime: PASS');
 })().catch(error => {

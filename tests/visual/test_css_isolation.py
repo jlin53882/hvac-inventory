@@ -131,7 +131,7 @@ def test_mobile_calendar_event_names_fit(page, live_server, viewport):
     （回歸：字級統一曾把 9px 放大到 11px，連 3 字名稱都變成「陳…」）。"""
     if viewport[0] == "desktop":
         pytest.skip("桌機月曆格有足夠寬度")
-    harness.open_tab(page, live_server, "calendar")
+    harness.open_calendar_month_view(page, live_server)
     result = page.evaluate("""() => [...document.querySelectorAll('.cal-evt-body')]
         .filter(el => el.getClientRects().length)
         .map(el => ({text: el.textContent.trim(),
@@ -154,7 +154,7 @@ def test_mobile_calendar_busy_day(page, live_server, viewport):
             created.append(live_server.api("POST", "/api/appointments", {
                 "client_name": name, "address": "台北市", "date": "2026-09-29", "start_time": start,
                 "end_time": "" if not start else start[:2] + ":50", "service_type_id": types[0]["id"]})["id"])
-        harness.open_tab(page, live_server, "calendar")
+        harness.open_calendar_month_view(page, live_server)
         cell = page.evaluate("""() => {
             const c = [...document.querySelectorAll('.cal-cell')].find(el => el.querySelector('.cal-day-num')?.textContent.trim() === '29'
                       && !el.classList.contains('cal-other'));

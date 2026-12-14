@@ -453,7 +453,7 @@ def export_work_progress(
     with db_session() as conn:
         rows = conn.execute(
             """SELECT * FROM daily_work_progress_reports
-               WHERE report_date=? ORDER BY start_time_snapshot, id""",
+               WHERE report_date=? ORDER BY (start_time_snapshot='全天') DESC, start_time_snapshot, id""",
             (date,),
         ).fetchall()
         if not rows:
@@ -463,7 +463,7 @@ def export_work_progress(
     return xlsx_download(buf.getvalue(), export_filename(date))
 
 
-_EXPORT_ORDER = "ORDER BY r.report_date, r.start_time_snapshot, r.id"
+_EXPORT_ORDER = "ORDER BY r.report_date, (r.start_time_snapshot='全天') DESC, r.start_time_snapshot, r.id"
 
 
 @router.get("/export/preview")
@@ -629,7 +629,8 @@ def create_work_progress(
                     (
                         appointment_id, report_date, user["id"], uploader_name,
                         note, appointment["client_name"], appointment["address"] or "",
-                        appointment["service_name"] or "", appointment["start_time"] or "",
+                        appointment["service_name"] or "",
+                        "全天" if appointment["all_day"] else (appointment["start_time"] or ""),
                         appointment["end_time"] or "", appointment["note"] or "",
                     ),
                 )

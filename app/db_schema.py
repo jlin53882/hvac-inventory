@@ -200,6 +200,7 @@ SCHEMA_SQL = """
         date            TEXT NOT NULL,               -- YYYY-MM-DD
         start_time      TEXT NOT NULL,               -- HH:MM（字串排序即時間序）
         end_time        TEXT NOT NULL,
+        all_day         INTEGER NOT NULL DEFAULT 0,  -- 2026-12-14：全天派工（1=全天，開始/結束時間存空字串）
         note            TEXT DEFAULT '',
         created_by      INTEGER REFERENCES users(id),
         created_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP,

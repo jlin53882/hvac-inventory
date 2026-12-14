@@ -18,7 +18,7 @@ import threading
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import List, Tuple
 
@@ -295,11 +295,19 @@ def build_event(appt_row: dict, assignees: List[dict], settings: dict = None) ->
     # 確保 end > start
     if end_time <= start_time:
         end_time = _add_minutes(start_time, duration)
+    if appt_row.get("all_day"):
+        # 2026-12-14：全天事件用 date（end 為排他的隔天）；與舊的定時事件 hash 不同 → 編輯後會自然重同步。
+        next_day = (datetime.fromisoformat(date) + timedelta(days=1)).date().isoformat()
+        when = {"start": {"date": date}, "end": {"date": next_day}}
+    else:
+        when = {
+            "start": {"dateTime": f"{date}T{start_time}:00", "timeZone": TZ},
+            "end": {"dateTime": f"{date}T{end_time}:00", "timeZone": TZ},
+        }
     event = {
         "summary": summary,
         "description": description,
-        "start": {"dateTime": f"{date}T{start_time}:00", "timeZone": TZ},
-        "end": {"dateTime": f"{date}T{end_time}:00", "timeZone": TZ},
+        **when,
         "transparency": transparency,
     }
     # location 欄位
@@ -402,6 +410,7 @@ def _load_appointment_for_sync(conn, appt_id):
     return ({"client_name": row["client_name"], "service_name": svc["name"] if svc else None,
              "address": row["address"] or "", "date": row["date"],
              "start_time": row["start_time"], "end_time": row["end_time"],
+             "all_day": bool(row["all_day"]),
              "note": row["note"] or ""},
             [dict(a) for a in assignees])
 
@@ -865,10 +874,28 @@ def _dequeue_snapshot(ref: _QueueRef) -> None:
         conn.commit()
 
 
+def _patch_body(event: dict) -> dict:
+    """PATCH 專用：Google 會合併巢狀物件，時段↔全天互轉時要明確清掉另一種欄位
+    （codex U01）。只用在 patch，不放進 build_event，以免改變 hash 觸發全量重送。"""
+    body = dict(event)
+    for k in ("start", "end"):
+        part = body.get(k)
+        if not isinstance(part, dict):
+            continue
+        part = dict(part)
+        if "date" in part:
+            part.setdefault("dateTime", None)
+            part.setdefault("timeZone", None)
+        elif "dateTime" in part:
+            part.setdefault("date", None)
+        body[k] = part
+    return body
+
+
 def _remote_upsert(svc, cal_id: str, appt_id: int, key_id: int, gid: str, event: dict):
     """C/U 的遠端寫入：有 remote id → patch；沒有 → 以穩定 id insert。回傳 (gid, created_new)。"""
     if gid:
-        svc.events().patch(calendarId=cal_id, eventId=gid, body=event).execute()
+        svc.events().patch(calendarId=cal_id, eventId=gid, body=_patch_body(event)).execute()
         return gid, False
     stable_id = stable_event_id(appt_id, key_id)
     # 2026-09-16 fix：events().insert() 的 Python client 不接受
@@ -886,7 +913,7 @@ def _remote_upsert(svc, cal_id: str, appt_id: int, key_id: int, gid: str, event:
         if _http_status(insert_error) != 409:
             raise
         svc.events().patch(
-            calendarId=cal_id, eventId=stable_id, body=event
+            calendarId=cal_id, eventId=stable_id, body=_patch_body(event)
         ).execute()
         return stable_id, False
     return (created.get("id") if isinstance(created, dict) else None) or stable_id, True

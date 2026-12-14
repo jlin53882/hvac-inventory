@@ -3221,6 +3221,8 @@ var CAL_WEEK = Object.freeze([
 var calendarState = {
 	calMonth: parseCalendarMonth(location.search),
 	calSelected: /* @__PURE__ */ new Date(),
+	calView: "list",
+	calViewBeforeSearch: "",
 	calEvents: [],
 	calTodayEvents: [],
 	calLoadError: "",
@@ -4427,7 +4429,8 @@ var format_exports$1 = /* @__PURE__ */ __exportAll({
 	_parseLocalDate: () => _parseLocalDate,
 	_syncCalendarDateControls: () => _syncCalendarDateControls,
 	calFmtCreatedAt: () => calFmtCreatedAt,
-	calServiceTone: () => calServiceTone
+	calServiceTone: () => calServiceTone,
+	calTimeLabel: () => calTimeLabel
 });
 function _iso(d) {
 	return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -4455,6 +4458,17 @@ function calFmtCreatedAt(s) {
 	const p = (n) => String(n).padStart(2, "0");
 	return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
+/**
+* 派工時間顯示文字：全天 → 「全天」；有時間 → 「09:00」或（結束不同於開始時）「09:00 – 11:00」；
+* 兩者皆空 → 「未指定時間」。舊資料的結束時間多半等於開始時間，所以相同時只顯示一個時間。
+* @param {{all_day?: boolean, start_time?: string, end_time?: string}} e 派工資料。
+* @returns {string}
+*/
+function calTimeLabel(e) {
+	if (e.all_day) return "全天";
+	if (!e.start_time) return "未指定時間";
+	return e.end_time && e.end_time !== e.start_time ? `${e.start_time} – ${e.end_time}` : e.start_time;
+}
 var CAL_SERVICE_TONES = {
 	"施工": "blue",
 	"維修": "green",
@@ -4469,11 +4483,13 @@ function calServiceTone(name) {
 var sync_status_exports = /* @__PURE__ */ __exportAll({
 	calCanRetryPersonal: () => calCanRetryPersonal,
 	calCanRetryTeamPerson: () => calCanRetryTeamPerson,
+	calFallbackSyncLabel: () => calFallbackSyncLabel,
 	calPersonalSync: () => calPersonalSync,
 	calSyncStatusIcon: () => calSyncStatusIcon,
 	calSyncStatusLabel: () => calSyncStatusLabel,
 	calTeamHasRetryableTarget: () => calTeamHasRetryableTarget,
-	calTeamSyncLabel: () => calTeamSyncLabel
+	calTeamSyncLabel: () => calTeamSyncLabel,
+	calTeamSyncTone: () => calTeamSyncTone
 });
 function calSyncStatusLabel(status) {
 	return status === "synced" ? "已同步至你的 Google 日曆" : status === "partial_failed" ? "部分同步失敗" : status === "partial_retrying" ? "部分同步重試中" : status === "retrying" ? "同步重試中" : status === "pending" ? "等待同步" : status === "failed" ? "同步失敗" : status === "not_assigned" ? "" : status === "not_bound" ? "未綁定同步 Key" : status === "paused" ? "同步 Key 已停用" : status === "not_targeted" ? "尚未同步至你的日曆" : "未綁定同步 Key";
@@ -4503,13 +4519,77 @@ function calHasTeamSyncInfo(team) {
 function calTeamHasRetryableTarget(team) {
 	return Boolean(team && team.can_retry_all === true);
 }
+/**
+* 沒有負責人的派工（同步到全部有效 Google 行事曆）的卡片標籤：直接說結果，不只說「同步到哪裡」。
+* 後端沒給逐 Key 計數（舊版 API）時，退回原本的「同步至全部有效 Google 行事曆（N 個）」。
+* @param {object} team 派工的 team_sync。
+* @returns {string}
+*/
+function calFallbackSyncLabel(team) {
+	const total = team.fallback_target_count || 0;
+	const synced = team.fallback_synced_count;
+	if (synced === void 0) return `同步至全部有效 Google 行事曆（${total} 個）${team.can_retry_all ? " ⏳" : ""}`;
+	const failed = team.fallback_failed_count || 0;
+	const pending = team.fallback_pending_count || 0;
+	if (failed) return `❌ ${synced}/${total} 已同步，${failed} 個失敗`;
+	if (pending) return `⏳ 同步中（${synced}/${total}）`;
+	return `✅ 已同步至 ${total} 個 Google 行事曆`;
+}
+/**
+* 卡片全員同步標籤的色調：僅「無負責人（fallback）」且後端有逐 Key 計數時依結果變色；
+* 其餘維持原本樣式（unknown）。
+* @param {object} team 派工的 team_sync。
+* @returns {'synced'|'pending'|'failed'|'unknown'}
+*/
+function calTeamSyncTone(team) {
+	if (!team || !team.fallback_target_count || team.eligible_people || team.fallback_synced_count === void 0) return "unknown";
+	if (team.fallback_failed_count) return "failed";
+	if (team.fallback_pending_count) return "pending";
+	return "synced";
+}
 function calTeamSyncLabel(team) {
 	if (!team) return "";
-	if (team.fallback_target_count && !team.eligible_people) return `同步至全部有效 Google 行事曆（${team.fallback_target_count} 個）${team.can_retry_all ? " ⏳" : ""}`;
+	if (team.fallback_target_count && !team.eligible_people) return calFallbackSyncLabel(team);
 	if (!team.eligible_people && !team.fallback_target_count) return "目前沒有可用的 Google 行事曆，請先新增或啟用 Calendar Key";
 	if (!calHasTeamSyncInfo(team)) return "";
 	const icon = team.failed_people ? " ⚠️" : team.pending_people || team.retrying_people ? " ⏳" : "";
 	return `團隊：${team.synced_people}/${team.eligible_people} 同步${icon}`;
+}
+//#endregion
+//#region static/js/features/calendar/view-mode.js
+var view_mode_exports = /* @__PURE__ */ __exportAll({
+	calInvalidateSearch: () => calInvalidateSearch,
+	calScrollListToSelected: () => calScrollListToSelected,
+	calSetView: () => calSetView
+});
+/**
+* 切換主畫面檢視並同步按鈕狀態。
+* @param {'list'|'month'} view 目標檢視。
+* @returns {void}
+*/
+function calSetView(view) {
+	calendarState.calView = view === "month" ? "month" : "list";
+	const isList = calendarState.calView === "list";
+	const listEl = document.getElementById("cal-list-view");
+	const monthEl = document.getElementById("cal-main-grid");
+	if (listEl) listEl.hidden = !isList;
+	if (monthEl) monthEl.hidden = isList;
+	document.querySelectorAll("[data-action=\"cal-view\"]").forEach((btn) => {
+		const on = btn.dataset.view === calendarState.calView;
+		btn.classList.toggle("btn--primary", on);
+		btn.classList.toggle("btn--secondary", !on);
+		btn.setAttribute("aria-pressed", on ? "true" : "false");
+	});
+	if (isList) calScrollListToSelected();
+}
+/** 清單檢視捲到選取日（預設今天）；該月沒有選取日時捲到清單最上面（1 號）。 */
+function calScrollListToSelected() {
+	const target = document.querySelector("#cal-list-view [data-selected=\"true\"]") || document.getElementById("cal-list-view");
+	if (target && typeof target.scrollIntoView === "function") target.scrollIntoView({ block: "start" });
+}
+/** 作廢進行中的搜尋請求（手機版回應可能晚於檢視切換，避免結果事後跳出來）。 */
+function calInvalidateSearch() {
+	calendarState.calSearchGuard.next();
 }
 //#endregion
 //#region static/js/features/calendar/search.js
@@ -4617,7 +4697,7 @@ function calRenderSearchResults(items) {
 		const assigneeHtml = assignees ? `<span>👤 ${assignees}</span>` : "";
 		const addressHtml = e.address ? `<span>📍 ${esc(e.address)}</span>` : "";
 		const noteHtml = e.note ? `<span>📝 ${esc(e.note)}</span>` : "";
-		return `<article class="cal-search-item" data-date="${esc(e.date || "")}" role="button" tabindex="0" data-action="cal-jump-date"><div class="cal-search-item-date"><span>${esc(calSearchDateLabel(e.date))}</span><strong>${esc(e.start_time || "未指定時間")}</strong></div><div class="cal-search-item-body"><div class="cal-search-item-title">${esc(e.client_name || "未命名派工")}</div><div class="cal-search-item-tags">${service}${assigneeHtml}</div><div class="cal-search-item-extra">${addressHtml}${noteHtml}</div></div></article>`;
+		return `<article class="cal-search-item" data-date="${esc(e.date || "")}" role="button" tabindex="0" data-action="cal-jump-date"><div class="cal-search-item-date"><span>${esc(calSearchDateLabel(e.date))}</span><strong>${esc(calTimeLabel(e))}</strong></div><div class="cal-search-item-body"><div class="cal-search-item-title">${esc(e.client_name || "未命名派工")}</div><div class="cal-search-item-tags">${service}${assigneeHtml}</div><div class="cal-search-item-extra">${addressHtml}${noteHtml}</div></div></article>`;
 	}).join("") || "<div class=\"cal-search-empty\"><div class=\"cal-empty-icon\" aria-hidden=\"true\">🔍</div><strong>沒有符合條件的派工</strong><p>請調整日期或關鍵字後重新搜尋。</p><button class=\"btn btn--secondary btn--sm btn-sm\" type=\"button\" data-action=\"cal-clear-search\">清除搜尋</button></div>";
 	el.innerHTML = `<div class="cal-search-panel-header"><div class="cal-search-header-row"><strong>🔍 搜尋結果</strong><span class="cal-search-count">共 ${list.length} 筆</span><button class="btn btn--secondary btn--sm cal-search-exit" type="button" data-action="cal-clear-search">× 結束搜尋</button></div><div class="cal-search-meta">${keyword} · ${range}</div></div><div class="cal-search-list">${body}</div>`;
 }
@@ -4637,7 +4717,7 @@ function calRenderMobileSearchResults(items) {
 		const names = (e.assignees || []).map(function(a) {
 			return esc(a.name);
 		}).join("、");
-		html += "<div class=\"cal-search-item cal-msearch-item\" data-date=\"" + esc(e.date) + "\" data-action=\"cal-jump-date\"><div class=\"cal-msearch-title\">" + esc(e.client_name) + "</div><div class=\"cal-msearch-time\">" + (esc(e.date) || "") + (e.start_time ? " " + esc(e.start_time) + (e.end_time ? "~" + esc(e.end_time) : "") : "") + (e.service_name ? " [" + esc(e.service_name) + "]" : "") + "</div>" + (names ? "<div class=\"cal-msearch-meta\">👤 " + names + "</div>" : "") + (e.address ? "<div class=\"cal-msearch-meta\">📍 " + esc(e.address) + "</div>" : "") + (e.note ? "<div class=\"cal-msearch-meta\">📝 " + esc(e.note) + "</div>" : "") + "</div>";
+		html += "<div class=\"cal-search-item cal-msearch-item\" data-date=\"" + esc(e.date) + "\" data-action=\"cal-jump-date\"><div class=\"cal-msearch-title\">" + esc(e.client_name) + "</div><div class=\"cal-msearch-time\">" + (esc(e.date) || "") + (e.all_day ? " 全天" : e.start_time ? " " + esc(e.start_time) + (e.end_time && e.end_time !== e.start_time ? "~" + esc(e.end_time) : "") : "") + (e.service_name ? " [" + esc(e.service_name) + "]" : "") + "</div>" + (names ? "<div class=\"cal-msearch-meta\">👤 " + names + "</div>" : "") + (e.address ? "<div class=\"cal-msearch-meta\">📍 " + esc(e.address) + "</div>" : "") + (e.note ? "<div class=\"cal-msearch-meta\">📝 " + esc(e.note) + "</div>" : "") + "</div>";
 	});
 	el.innerHTML = html;
 }
@@ -4649,6 +4729,10 @@ async function calSearch() {
 	if (!from && !to && !q) {
 		toast("請輸入搜尋條件", "error");
 		return;
+	}
+	if (calendarState.calView === "list") {
+		calendarState.calViewBeforeSearch = "list";
+		calSetView("month");
 	}
 	const desktop = calIsDesktopViewport();
 	calendarState.calSearchMeta = {
@@ -4679,6 +4763,8 @@ async function calSearch() {
 var view_exports = /* @__PURE__ */ __exportAll({
 	calChangeMonth: () => calChangeMonth,
 	calClearSearch: () => calClearSearch,
+	calEventCardHtml: () => calEventCardHtml,
+	calEventsOfDate: () => calEventsOfDate,
 	calExport: () => calExport,
 	calJumpToDate: () => calJumpToDate,
 	calLoadData: () => calLoadData,
@@ -4687,6 +4773,7 @@ var view_exports = /* @__PURE__ */ __exportAll({
 	calRenderDay: () => calRenderDay,
 	calRenderKpi: () => calRenderKpi,
 	calRenderLegend: () => calRenderLegend,
+	calRenderList: () => calRenderList,
 	calRenderMonth: () => calRenderMonth,
 	calRenderReminder: () => calRenderReminder,
 	calRetryLoad: () => calRetryLoad,
@@ -4694,6 +4781,15 @@ var view_exports = /* @__PURE__ */ __exportAll({
 	calSetLoadState: () => calSetLoadState,
 	calShiftDay: () => calShiftDay
 });
+/**
+* 某天的派工：全天排最前面，其餘依開始時間；沒填時間的排在當天最後（2026-08-14 起的既有規則）。
+* @param {string} ds 日期 YYYY-MM-DD。
+* @returns {object[]}
+*/
+function calEventsOfDate(ds) {
+	const key = (e) => e.all_day ? "" : e.start_time || "99:99";
+	return calendarState.calEvents.filter((e) => e.date === ds).sort((a, b) => key(a).localeCompare(key(b)));
+}
 function calRenderReminder() {
 	const n = calendarState.calTodayEvents.length;
 	const el = document.getElementById("cal-reminder");
@@ -4738,6 +4834,7 @@ function calRenderLoadingUi() {
 	const list = document.getElementById("cal-day-list");
 	const legend = document.getElementById("cal-legend");
 	const helper = document.getElementById("cal-helper-panel");
+	const listBody = document.getElementById("cal-list-body");
 	if (legend) {
 		legend.style.display = "none";
 		legend.innerHTML = "";
@@ -4746,6 +4843,7 @@ function calRenderLoadingUi() {
 		helper.style.display = "none";
 		helper.innerHTML = "";
 	}
+	if (listBody) listBody.innerHTML = "<div class=\"cal-skeleton-detail\" aria-hidden=\"true\"><span></span><span></span><span></span><span></span></div>";
 	if (kpi) kpi.innerHTML = Array.from({ length: 3 }, () => "<div class=\"cal-kpi-card ui-kpi-card ui-kpi-card--stacked cal-skeleton-card\" aria-hidden=\"true\"><span></span><strong></strong></div>").join("");
 	if (grid) {
 		const first = new Date(calendarState.calMonth.getFullYear(), calendarState.calMonth.getMonth(), 1).getDay();
@@ -4761,6 +4859,7 @@ function calRenderErrorUi(message) {
 	const list = document.getElementById("cal-day-list");
 	const legend = document.getElementById("cal-legend");
 	const helper = document.getElementById("cal-helper-panel");
+	const listBody = document.getElementById("cal-list-body");
 	if (legend) {
 		legend.style.display = "none";
 		legend.innerHTML = "";
@@ -4769,6 +4868,7 @@ function calRenderErrorUi(message) {
 		helper.style.display = "none";
 		helper.innerHTML = "";
 	}
+	if (listBody) listBody.innerHTML = "<div class=\"cal-empty-state cal-error-state\"><div class=\"cal-empty-icon\" aria-hidden=\"true\">⚠️</div><strong>載入派工資料失敗</strong><p>請按上方「重新載入」再試一次。</p></div>";
 	if (grid) grid.innerHTML = `<div class="cal-inline-error"><span>⚠️ ${esc(message || "載入失敗")}</span></div>`;
 	if (list) list.innerHTML = "<div class=\"cal-empty-state cal-error-state\"><div class=\"cal-empty-icon\" aria-hidden=\"true\">⚠️</div><strong>載入派工資料失敗</strong><p>請按上方「重新載入」再試一次。</p></div>";
 }
@@ -4888,14 +4988,14 @@ function calRenderMonth() {
 		c.innerHTML = `<span class="cal-day-num">${d}</span>`;
 		c.dataset.action = "cal-select-date";
 		c.dataset.date = ds;
-		const evts = calendarState.calEvents.filter((e) => e.date === ds).sort((a, b) => (a.start_time || "99:99").localeCompare(b.start_time || "99:99"));
+		const evts = calEventsOfDate(ds);
 		evts.slice(0, 2).forEach((e) => {
 			const t = document.createElement("span");
 			t.className = "cal-evt cal-service-" + calServiceTone(e.service_name);
-			if (e.start_time) {
+			if (e.all_day || e.start_time) {
 				const timeEl = document.createElement("span");
 				timeEl.className = "cal-evt-time";
-				timeEl.textContent = e.start_time;
+				timeEl.textContent = e.all_day ? "全天" : e.start_time;
 				t.appendChild(timeEl);
 			}
 			const bodyEl = document.createElement("span");
@@ -4921,6 +5021,35 @@ function calRenderMonth() {
 		c.innerHTML = `<span class="cal-day-num">${i}</span>`;
 		grid.appendChild(c);
 	}
+	calRenderList();
+}
+/**
+* 清單檢視：當月每一天一列（包含沒有派工的日子，顯示「當天沒有派工」），左邊週幾／日期，
+* 右邊是派工卡片。今天用圓圈標示；點日期可選取（匯出日報表以選取日為準）。
+* @returns {void}
+*/
+function calRenderList() {
+	const body = document.getElementById("cal-list-body");
+	if (!body || calendarState.calLoadError) return;
+	const y = calendarState.calMonth.getFullYear(), m = calendarState.calMonth.getMonth();
+	const total = new Date(y, m + 1, 0).getDate();
+	const isViewer = !hasPerm("cal-mgmt");
+	const todayStr = _iso(/* @__PURE__ */ new Date());
+	const selStr = _iso(calendarState.calSelected);
+	const rows = [];
+	for (let d = 1; d <= total; d++) {
+		const ds = `${y}-${String(m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+		const evts = calEventsOfDate(ds);
+		const cards = evts.length ? evts.map((e) => calEventCardHtml(e, isViewer)).join("") : "<div class=\"cal-list-empty\">當天沒有派工</div>";
+		const weekday = CAL_WEEK[new Date(y, m, d).getDay()];
+		rows.push(`<div class="cal-list-day${esc(ds === todayStr ? " is-today" : "")}" data-date="${esc(ds)}" data-selected="${esc(String(ds === selStr))}">
+      <div class="cal-list-date" role="button" tabindex="0" data-action="cal-select-date" data-date="${esc(ds)}" aria-label="選取 ${esc(String(m + 1))} 月 ${d} 日"><small>週${esc(weekday)}</small><b>${d}</b></div>
+      <div class="cal-list-cards">${cards}</div>
+    </div>`);
+	}
+	body.innerHTML = rows.join("");
+	const exportBtn = document.getElementById("cal-export-btn");
+	if (exportBtn) exportBtn.textContent = `📤 匯出 ${calendarState.calSelected.getMonth() + 1}/${calendarState.calSelected.getDate()} 日報表`;
 }
 function calRenderDay() {
 	_syncCalendarDateControls();
@@ -4935,7 +5064,7 @@ function calRenderDay() {
 		else calRenderMobileSearchResults(calendarState.calSearchItems);
 		return;
 	}
-	const dayEvents = calendarState.calEvents.filter((e) => e.date === selStr).sort((a, b) => (a.start_time || "99:99").localeCompare(b.start_time || "99:99"));
+	const dayEvents = calEventsOfDate(selStr);
 	const countEl = document.getElementById("cal-day-count");
 	if (countEl) countEl.textContent = `${dayEvents.length} 筆派工`;
 	calRenderKpi();
@@ -4946,46 +5075,53 @@ function calRenderDay() {
 		return;
 	}
 	list.className = "cal-timeline";
-	list.innerHTML = dayEvents.map((e) => {
-		const who = (e.assignees || []).map((p) => `<span class="cal-who"><span class="cal-who-dot" style="background:${esc(p.color) || CAL_PALETTE[0]}"></span>${esc(p.name || "")}</span>`).join(" ");
-		const service = e.service_name ? `<span class="cal-service-badge cal-service-${esc(calServiceTone(e.service_name))}">${esc(e.service_name)}</span>` : "";
-		const personal = calPersonalSync(e);
-		const personalLabel = `${calSyncStatusLabel(personal.status)}${personal.migration_pending ? "（行事曆切換中）" : ""}`;
-		const hasSyncErr = personal.error && [
-			"failed",
-			"partial_failed",
-			"retrying",
-			"partial_retrying"
-		].includes(personal.status);
-		const isAssigned = e.is_assigned_to_me !== false;
-		const personalSync = isAssigned && personal.status && personal.status !== "none" ? hasSyncErr ? `<button type="button" class="cal-sync-status cal-sync-${esc(personal.status)} cal-sync-clickable" data-action="cal-sync-error" data-id="${e.id}" title="點擊查看我的同步錯誤">${esc(calSyncStatusIcon(personal.status))}<span class="cal-sync-label">${esc(personalLabel)}</span></button>` : `<span class="cal-sync-status cal-sync-${esc(personal.status)}" title="${esc(personalLabel)}">${esc(calSyncStatusIcon(personal.status))}<span class="cal-sync-label">${esc(personalLabel)}</span></span>` : isAssigned ? "" : "";
-		const myRetry = isAssigned && calCanRetryPersonal(personal) ? `<button type="button" class="btn btn--secondary btn--sm" data-action="cal-my-sync-retry" data-id="${e.id}">重試我的</button>` : "";
-		const teamLabel = hasPerm("gcal-sync-team-view") ? calTeamSyncLabel(e.team_sync) : "";
-		const teamSync = teamLabel ? `<button type="button" class="cal-sync-status cal-sync-team cal-sync-clickable" data-action="cal-team-sync-details" data-id="${e.id}" title="查看全員同步細節">${esc(teamLabel)}</button>` : "";
-		const sync = personalSync || myRetry || teamSync ? `${personalSync}${myRetry}${teamSync}` : "";
-		const updated = e.updated_by_name && e.updated_by_name !== (e.created_by_name || "系統") ? `<span>最後編輯：${esc(e.updated_by_name)}</span>` : "";
-		return `
+	list.innerHTML = dayEvents.map((e) => `
     <div class="cal-tl-row">
       <span class="cal-tl-dot"></span>
-      <div class="cal-event-card">
-        <div class="cal-event-top">
-          <div class="cal-time"><span aria-hidden="true">⏰</span> ${esc(e.start_time || "未指定時間")}</div>
-          <div class="cal-event-badges">${service}${sync}</div>
-        </div>
-        <div class="cal-client">${esc(e.client_name)}</div>
-        ${who ? `<div class="cal-assignees">${who}</div>` : ""}
-        ${e.address ? `<div class="cal-addr">📍 ${esc(e.address)}</div>` : ""}
-        ${e.note ? `<div class="cal-note">${esc(e.note)}</div>` : ""}
-        <div class="cal-event-footer">
-          <div class="cal-created-meta"><span>建立：${esc(e.created_by_name || "系統")} · ${esc(calFmtCreatedAt(e.created_at))}</span>${updated}</div>
-          ${isViewer ? "" : `<div class="cal-card-actions">
-            <button class="btn btn--secondary btn--sm cal-icon-btn btn-edit" data-action="cal-appt-open" data-id="${e.id}" aria-label="編輯派工" title="編輯派工"><span class="cal-action-icon">✏️</span><span class="cal-action-label">編輯</span></button>
-            <button class="btn btn--danger btn--sm cal-icon-btn btn-delete" data-action="cal-appt-delete" data-id="${e.id}" aria-label="刪除派工" title="刪除派工"><span class="cal-action-icon">🗑</span><span class="cal-action-label">刪除</span></button>
-          </div>`}
-        </div>
+      ${calEventCardHtml(e, isViewer)}
+    </div>`).join("");
+}
+/**
+* 單筆派工卡片（清單檢視與月曆的當日明細共用）。顏色用服務類型色，整張卡片實色；
+* 卡片不顯示負責人（2026-08-12 起負責人欄位已隱藏），以「建立：某某・時間」標示新增者。
+* @param {object} e 派工資料（/api/appointments 單筆）。
+* @param {boolean} isViewer 沒有 cal-mgmt 權限時不顯示編輯／刪除。
+* @returns {string} 卡片 HTML。
+*/
+function calEventCardHtml(e, isViewer) {
+	const service = e.service_name ? `<span class="cal-service-badge cal-service-${esc(calServiceTone(e.service_name))}">${esc(e.service_name)}</span>` : "";
+	const personal = calPersonalSync(e);
+	const personalLabel = `${calSyncStatusLabel(personal.status)}${personal.migration_pending ? "（行事曆切換中）" : ""}`;
+	const hasSyncErr = personal.error && [
+		"failed",
+		"partial_failed",
+		"retrying",
+		"partial_retrying"
+	].includes(personal.status);
+	const isAssigned = e.is_assigned_to_me !== false;
+	const personalSync = isAssigned && personal.status && personal.status !== "none" ? hasSyncErr ? `<button type="button" class="cal-sync-status cal-sync-${esc(personal.status)} cal-sync-clickable" data-action="cal-sync-error" data-id="${e.id}" title="點擊查看我的同步錯誤">${esc(calSyncStatusIcon(personal.status))}<span class="cal-sync-label">${esc(personalLabel)}</span></button>` : `<span class="cal-sync-status cal-sync-${esc(personal.status)}" title="${esc(personalLabel)}">${esc(calSyncStatusIcon(personal.status))}<span class="cal-sync-label">${esc(personalLabel)}</span></span>` : "";
+	const myRetry = isAssigned && calCanRetryPersonal(personal) ? `<button type="button" class="btn btn--secondary btn--sm" data-action="cal-my-sync-retry" data-id="${e.id}">重試我的</button>` : "";
+	const teamLabel = hasPerm("gcal-sync-team-view") ? calTeamSyncLabel(e.team_sync) : "";
+	const teamSync = teamLabel ? `<button type="button" class="cal-sync-status cal-sync-team cal-sync-team--${esc(calTeamSyncTone(e.team_sync))} cal-sync-clickable" data-action="cal-team-sync-details" data-id="${e.id}" title="查看全員同步細節">${esc(teamLabel)}</button>` : "";
+	const sync = personalSync || myRetry || teamSync ? `${personalSync}${myRetry}${teamSync}` : "";
+	const updated = e.updated_by_name && e.updated_by_name !== (e.created_by_name || "系統") ? `<span>最後編輯：${esc(e.updated_by_name)}</span>` : "";
+	return `
+    <div class="cal-event-card cal-service-${esc(calServiceTone(e.service_name))}">
+      <div class="cal-event-top">
+        <div class="cal-time"><span aria-hidden="true">⏰</span> ${esc(calTimeLabel(e))}</div>
+        <div class="cal-event-badges">${service}${sync}</div>
+      </div>
+      <div class="cal-client">${esc(e.client_name)}</div>
+      ${e.address ? `<div class="cal-addr">📍 ${esc(e.address)}</div>` : ""}
+      ${e.note ? `<div class="cal-note">${esc(e.note)}</div>` : ""}
+      <div class="cal-event-footer">
+        <div class="cal-created-meta"><span>建立：${esc(e.created_by_name || "系統")} · ${esc(calFmtCreatedAt(e.created_at))}</span>${updated}</div>
+        ${isViewer ? "" : `<div class="cal-card-actions">
+          <button class="btn btn--secondary btn--sm cal-icon-btn btn-edit" data-action="cal-appt-open" data-id="${e.id}" aria-label="編輯派工" title="編輯派工"><span class="cal-action-icon">✏️</span><span class="cal-action-label">編輯</span></button>
+          <button class="btn btn--danger btn--sm cal-icon-btn btn-delete" data-action="cal-appt-delete" data-id="${e.id}" aria-label="刪除派工" title="刪除派工"><span class="cal-action-icon">🗑</span><span class="cal-action-label">刪除</span></button>
+        </div>`}
       </div>
     </div>`;
-	}).join("");
 }
 function calChangeMonth(d) {
 	calendarState.calMonth = new Date(calendarState.calMonth.getFullYear(), calendarState.calMonth.getMonth() + d, 1);
@@ -4998,6 +5134,7 @@ function calChangeMonth(d) {
 		calRenderDay();
 		calRenderKpi();
 		calRenderLegend();
+		if (calendarState.calView === "list") calScrollListToSelected();
 	});
 	syncViewUrl();
 }
@@ -5022,6 +5159,7 @@ function calPickDate(v) {
 		calRenderDay();
 		calRenderKpi();
 		calRenderLegend();
+		if (calendarState.calView === "list") calScrollListToSelected();
 	});
 	syncViewUrl();
 }
@@ -5056,7 +5194,14 @@ function calClearSearch() {
 	calendarState.calSearchState = "idle";
 	calApplyRightPanelMode();
 	_syncCalendarDateControls();
+	calRestoreViewAfterSearch();
 	calRenderDay();
+}
+/** 結束搜尋後回到搜尋前的檢視（搜尋結果固定用月曆版面顯示，見 search.js）。 */
+function calRestoreViewAfterSearch() {
+	const prev = calendarState.calViewBeforeSearch;
+	calendarState.calViewBeforeSearch = "";
+	if (prev) calSetView(prev);
 }
 function calJumpToDate(dateStr) {
 	calendarState.calSearchGuard.invalidate();
@@ -5069,6 +5214,7 @@ function calJumpToDate(dateStr) {
 	};
 	calendarState.calSearchState = "idle";
 	calApplyRightPanelMode();
+	calRestoreViewAfterSearch();
 	calPickDate(dateStr);
 }
 //#endregion
@@ -5083,6 +5229,7 @@ var appt_modal_exports = /* @__PURE__ */ __exportAll({
 	calShowSyncError: () => calShowSyncError,
 	calShowTeamSyncDetails: () => calShowTeamSyncDetails,
 	calSubmitAppt: () => calSubmitAppt,
+	calToggleAllDay: () => calToggleAllDay,
 	closeCalModal: () => closeCalModal
 });
 var calApptUpdatedAt = null;
@@ -5119,6 +5266,7 @@ function calModalHtml(isAdmin) {
           <select id="cal-f-hour" aria-label="時"></select><span class="cal-time-colon">:</span>
           <select id="cal-f-minute" aria-label="分"></select>
         </div>
+        <label class="cal-allday-opt"><input type="checkbox" id="cal-f-allday" data-action="cal-allday"> 全天（不指定時間）</label>
       </div>
       <div class="form-row">
         <label>備註(選填)</label>
@@ -5194,14 +5342,27 @@ function calOpenAppt(id) {
 	hSel.value = t ? t.slice(0, 2) : "";
 	mSel.value = t ? t.slice(3, 5) : "";
 	document.getElementById("cal-f-note").value = f ? f.note || "" : "";
+	const allDay = document.getElementById("cal-f-allday");
+	allDay.checked = Boolean(f && f.all_day);
+	calToggleAllDay(allDay.checked);
 	document.getElementById("cal-appt-modal").style.display = "flex";
+}
+/**
+* 勾選「全天」時停用時間下拉（全天派工不帶時間）；取消勾選後恢復可選。
+* @param {boolean} checked 全天是否勾選。
+* @returns {void}
+*/
+function calToggleAllDay(checked) {
+	document.getElementById("cal-f-hour").disabled = checked;
+	document.getElementById("cal-f-minute").disabled = checked;
 }
 async function calSubmitAppt() {
 	const id = document.getElementById("cal-f-id").value;
 	const user_ids = id ? (calendarState.calEvents.find((e) => e.id === Number(id)) || {}).user_ids || [] : [];
 	const hh = document.getElementById("cal-f-hour").value;
 	const mm = document.getElementById("cal-f-minute").value;
-	const timeVal = hh && mm ? hh + ":" + mm : "";
+	const allDay = document.getElementById("cal-f-allday").checked;
+	const timeVal = !allDay && hh && mm ? hh + ":" + mm : "";
 	const body = {
 		client_name: document.getElementById("cal-f-client").value.trim(),
 		address: document.getElementById("cal-f-address").value.trim(),
@@ -5209,6 +5370,7 @@ async function calSubmitAppt() {
 		date: document.getElementById("cal-f-date").value,
 		start_time: timeVal,
 		end_time: timeVal,
+		all_day: allDay,
 		note: document.getElementById("cal-f-note").value.trim(),
 		user_ids,
 		updated_at: calApptUpdatedAt
@@ -5569,11 +5731,21 @@ var delegate$5 = createActionDelegate("cal-", {
 			if (event.key === "Enter" || event.key === " ") el.click();
 		}
 	},
-	"cal-select-date": { click: function(el) {
-		calSelectDate(el.dataset.date);
-	} },
+	"cal-select-date": {
+		click: function(el) {
+			calSelectDate(el.dataset.date);
+		},
+		keydown: function(el, event) {
+			if (event.key === "Enter" || event.key === " ") el.click();
+		}
+	},
 	"cal-month": { click: function(el) {
 		calChangeMonth(Number(el.dataset.delta));
+	} },
+	"cal-view": { click: function(el) {
+		calInvalidateSearch();
+		if (calendarState.calSearchMode) calClearSearch();
+		calSetView(el.dataset.view);
 	} },
 	"cal-today": { click: function() {
 		calPickToday();
@@ -5592,6 +5764,9 @@ var delegate$5 = createActionDelegate("cal-", {
 	} },
 	"cal-appt-delete": { click: function(el) {
 		calDeleteAppt(id$1(el));
+	} },
+	"cal-allday": { change: function(el) {
+		calToggleAllDay(el.checked);
 	} },
 	"cal-appt-submit": { click: function() {
 		calSubmitAppt();
@@ -5669,6 +5844,7 @@ function wprMonth(dateValue) {
 * @returns {void} Function result.
 */
 function wprTimeText(job) {
+	if (job.all_day || job.start_time === "全天") return "全天";
 	return job.start_time && job.end_time ? esc(job.start_time) + "–" + esc(job.end_time) : "未指定時間";
 }
 /**
@@ -9706,6 +9882,8 @@ async function renderCalendar() {
 	};
 	calendarState.calSearchGuard.invalidate();
 	calendarState.calSearchState = "idle";
+	calendarState.calView = "list";
+	calendarState.calViewBeforeSearch = "";
 	const el = document.getElementById("content");
 	const isAdmin = hasPerm("svc-type-mgmt");
 	const isViewer = !hasPerm("cal-mgmt");
@@ -9735,19 +9913,30 @@ async function renderCalendar() {
         <div id="cal-search-results" class="cal-search-results" style="display:none" aria-label="搜尋結果"></div>
       </div>
       <div class="cal-reminder" id="cal-reminder" style="display:none"></div>
-      <div class="cal-main-grid">
+      <!-- 2026-12-14 改版：標題靠左，上月／今天／下月靠右；清單與月曆兩種檢視共用這一列、圖例與載入狀態 -->
+      <div class="cal-toolbar">
+        <h3 id="cal-month-title" class="cal-toolbar-title"></h3>
+        <div class="cal-month-header">
+          <button class="btn btn--secondary btn--sm btn-sm" data-action="cal-month" data-delta="-1">◀ 上月</button>
+          <button class="btn btn--secondary btn--sm btn-sm cal-today-inline" data-action="cal-today">今天</button>
+          <button class="btn btn--secondary btn--sm btn-sm" data-action="cal-month" data-delta="1">下月 ▶</button>
+        </div>
+      </div>
+      <div class="cal-toolbar cal-toolbar-sub">
+        <div class="cal-view-switch" role="group" aria-label="檢視方式">
+          <button type="button" class="btn btn--primary btn--sm btn-sm" data-action="cal-view" data-view="list" aria-pressed="true">清單</button>
+          <button type="button" class="btn btn--secondary btn--sm btn-sm" data-action="cal-view" data-view="month" aria-pressed="false">月曆</button>
+        </div>
+        ${isViewer ? "" : "<button class=\"btn btn--export btn--sm cal-export-btn\" id=\"cal-export-btn\" data-action=\"cal-export\">📤 匯出日報表</button>"}
+      </div>
+      <div id="cal-load-state" class="cal-load-state" role="status" aria-live="polite"></div>
+      <div id="cal-legend" class="cal-legend" aria-label="派工類型圖例"></div>
+      <section class="cal-list-view" id="cal-list-view" aria-label="派工清單">
+        <div id="cal-list-body"></div>
+      </section>
+      <div class="cal-main-grid" id="cal-main-grid" hidden>
         <section class="card cal-card cal-month-card" aria-label="月曆">
-          <div class="cal-panel-toolbar">
-            <div class="cal-month-header">
-              <button class="btn btn--secondary btn--sm btn-sm" data-action="cal-month" data-delta="-1">◀ 上月</button>
-              <button class="btn btn--secondary btn--sm btn-sm cal-today-inline" data-action="cal-today">今天</button>
-              <h3 id="cal-month-title"></h3>
-              <button class="btn btn--secondary btn--sm btn-sm" data-action="cal-month" data-delta="1">下月 ▶</button>
-            </div>
-          </div>
-          <div id="cal-load-state" class="cal-load-state" role="status" aria-live="polite"></div>
           <div class="cal-grid" id="cal-grid"></div>
-          <div id="cal-legend" class="cal-legend" aria-label="派工類型圖例"></div>
         </section>
         <section class="card cal-card cal-day-card" id="cal-day-panel" aria-label="選取日期派工明細">
           <div class="cal-day-header">
@@ -9762,7 +9951,6 @@ async function renderCalendar() {
                 <input type="date" id="cal-picker" data-action="cal-pick-date">
                 <button class="btn btn--ghost btn--sm btn--icon cal-icon-btn" data-action="cal-day" data-delta="1" aria-label="後一天" title="後一天">▶</button>
               </div>
-              ${isViewer ? "" : "<button class=\"btn btn--export btn--sm cal-export-btn\" data-action=\"cal-export\">📤 匯出日報表</button>"}
             </div>
           </div>
           <div id="cal-search-panel-slot" class="cal-search-panel-slot"></div>
@@ -9771,8 +9959,10 @@ async function renderCalendar() {
         </section>
       </div>
     </div>
+    ${isViewer ? "" : "<button type=\"button\" class=\"btn btn--primary btn--md btn--icon cal-fab\" data-action=\"cal-appt-open\" aria-label=\"新增派工\" title=\"新增派工\">＋</button>"}
     ${calModalHtml(isAdmin)}
     ${calSettingsHtml(isAdmin)}`;
+	calSetView(calendarState.calView);
 	calMountSearchResults();
 	calBindSearchViewportListener();
 	calSetLoadState("loading");
@@ -9786,6 +9976,7 @@ async function renderCalendar() {
 		calRenderKpi();
 		calRenderLegend();
 		calRenderReminder();
+		if (calendarState.calView === "list") calScrollListToSelected();
 	}
 }
 //#endregion
@@ -13345,6 +13536,7 @@ window.__hvac = Object.freeze({
 	"features/calendar/state.js": state_exports$3,
 	"features/calendar/sync-status.js": sync_status_exports,
 	"features/calendar/view.js": view_exports,
+	"features/calendar/view-mode.js": view_mode_exports,
 	"features/inventory/actions.js": actions_exports$3,
 	"features/inventory/add-modal.js": add_modal_exports,
 	"features/inventory/adjust.js": adjust_exports,

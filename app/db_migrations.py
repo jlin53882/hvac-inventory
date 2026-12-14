@@ -67,6 +67,10 @@ def _items_base_columns(conn):
     if "updated_by" not in appt_cols:
         conn.execute("ALTER TABLE appointments ADD COLUMN updated_by INTEGER REFERENCES users(id)")
         logger.info("[migrate] appointments.updated_by 欄位已新增（最後編輯者）")
+    if "all_day" not in appt_cols:
+        # 2026-12-14：全天派工。舊資料一律 0（非全天），不改既有時間欄；不提高 SCHEMA_VERSION。
+        conn.execute("ALTER TABLE appointments ADD COLUMN all_day INTEGER NOT NULL DEFAULT 0")
+        logger.info("[migrate] appointments.all_day 欄位已新增（全天派工，舊資料預設 0）")
 
 
 def _items_soft_delete_and_category(conn):

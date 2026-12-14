@@ -13,9 +13,23 @@ PNG = bytes.fromhex(
 
 def test_calendar_cell_click_selects_date(page, live_server):
     """月曆格（點在格內的日期數字上）→ 選取該日。"""
-    harness.open_tab(page, live_server, "calendar")
+    harness.open_calendar_month_view(page, live_server)
     page.locator('.cal-cell[data-date="2026-09-16"] .cal-day-num').click()
     page.wait_for_selector('.cal-cell.cal-selected[data-date="2026-09-16"]')
+
+
+def test_calendar_opens_in_list_view_with_every_day(page, live_server):
+    """行事曆一打開先顯示清單（不是月曆格）：當月每一天一列；點日期列可選取；月曆可切換。"""
+    harness.open_tab(page, live_server, "calendar")
+    assert page.locator("#cal-list-view").is_visible()
+    assert not page.locator("#cal-main-grid").is_visible()
+    for day in range(1, 31):  # ?month=2026-09：每一天都要有一列（不只算數量）
+        assert page.locator(f'#cal-list-body .cal-list-day[data-date="2026-09-{day:02d}"]').count() == 1
+    page.locator('.cal-list-date[data-date="2026-09-16"]').click()
+    page.wait_for_selector('.cal-list-day[data-date="2026-09-16"][data-selected="true"]')
+    page.locator('[data-action="cal-view"][data-view="month"]').click()
+    assert page.locator("#cal-main-grid").is_visible()
+    assert not page.locator("#cal-list-view").is_visible()
 
 
 def test_unit_quick_add_confirm_and_cancel(page, live_server):

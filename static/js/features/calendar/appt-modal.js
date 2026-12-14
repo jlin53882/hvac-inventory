@@ -43,6 +43,7 @@ export function calModalHtml(isAdmin) {
           <select id="cal-f-hour" aria-label="時"></select><span class="cal-time-colon">:</span>
           <select id="cal-f-minute" aria-label="分"></select>
         </div>
+        <label class="cal-allday-opt"><input type="checkbox" id="cal-f-allday" data-action="cal-allday"> 全天（不指定時間）</label>
       </div>
       <div class="form-row">
         <label>備註(選填)</label>
@@ -126,7 +127,20 @@ export function calOpenAppt(id) {
   hSel.value = t ? t.slice(0, 2) : '';
   mSel.value = t ? t.slice(3, 5) : '';
   document.getElementById('cal-f-note').value = f ? (f.note || '') : '';
+  const allDay = document.getElementById('cal-f-allday');
+  allDay.checked = Boolean(f && f.all_day);
+  calToggleAllDay(allDay.checked);
   document.getElementById('cal-appt-modal').style.display = 'flex';
+}
+
+/**
+ * 勾選「全天」時停用時間下拉（全天派工不帶時間）；取消勾選後恢復可選。
+ * @param {boolean} checked 全天是否勾選。
+ * @returns {void}
+ */
+export function calToggleAllDay(checked) {
+  document.getElementById('cal-f-hour').disabled = checked;
+  document.getElementById('cal-f-minute').disabled = checked;
 }
 
 export async function calSubmitAppt() {
@@ -137,7 +151,8 @@ export async function calSubmitAppt() {
   // 2026-08-14 Sarah：派工時間選填——時或分選「--」→ 時間留空字串（後端接受空時間）
   const hh = document.getElementById('cal-f-hour').value;
   const mm = document.getElementById('cal-f-minute').value;
-  const timeVal = (hh && mm) ? hh + ':' + mm : '';
+  const allDay = document.getElementById('cal-f-allday').checked;
+  const timeVal = !allDay && hh && mm ? hh + ':' + mm : '';
   const body = {
     client_name: document.getElementById('cal-f-client').value.trim(),
     address: document.getElementById('cal-f-address').value.trim(),
@@ -146,6 +161,7 @@ export async function calSubmitAppt() {
     start_time: timeVal,
     // 2026-08-13 Sarah：只寫開始時間，不用結束時間 → end 自動 = start（後端衝突判斷變「同時段才衝突」）
     end_time: timeVal,
+    all_day: allDay,  // 2026-12-14：全天派工（後端會清空時間）
     note: document.getElementById('cal-f-note').value.trim(),
     user_ids,
     updated_at: calApptUpdatedAt,  // 2026-08-14 樂觀鎖（新增時 null，編輯時帶快照）
