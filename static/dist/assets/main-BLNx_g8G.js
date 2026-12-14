@@ -54,6 +54,72 @@ function createKeyedRequestGuard() {
 	};
 }
 //#endregion
+//#region static/js/core/date-range.js
+var date_range_exports = /* @__PURE__ */ __exportAll({
+	matchQuickRange: () => matchQuickRange,
+	quickRangeBounds: () => quickRangeBounds,
+	syncQuickRangeChips: () => syncQuickRangeChips,
+	toIsoDate: () => toIsoDate
+});
+/**
+* Format a Date as a local YYYY-MM-DD string.
+* @param {Date} date - Date to format.
+* @returns {string} Local ISO date.
+*/
+function toIsoDate(date) {
+	return date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0") + "-" + String(date.getDate()).padStart(2, "0");
+}
+/**
+* Build the [from, to] pair of a named quick range ('all' is empty on both ends).
+* @param {string} key - today | week | month | prev | year | all.
+* @param {Date} [now] - Reference date.
+* @returns {string[]} Pair of ISO dates.
+*/
+function quickRangeBounds(key, now) {
+	const today = now || /* @__PURE__ */ new Date();
+	const y = today.getFullYear(), m = today.getMonth();
+	if (key === "today") return [toIsoDate(today), toIsoDate(today)];
+	if (key === "week") return [toIsoDate(new Date(y, m, today.getDate() - ((today.getDay() || 7) - 1))), toIsoDate(today)];
+	if (key === "month") return [toIsoDate(new Date(y, m, 1)), toIsoDate(new Date(y, m + 1, 0))];
+	if (key === "prev") return [toIsoDate(new Date(y, m - 1, 1)), toIsoDate(new Date(y, m, 0))];
+	if (key === "year") return [toIsoDate(new Date(y, 0, 1)), toIsoDate(new Date(y, 11, 31))];
+	return ["", ""];
+}
+/**
+* Find which quick range equals the current from/to; '' when it is a custom range.
+* @param {string} from - Current start date.
+* @param {string} to - Current end date.
+* @param {string[]} keys - Candidate keys in priority order.
+* @param {string} [preferred] - Key to win a tie (e.g. the button just clicked).
+* @param {Date} [now] - Reference date.
+* @returns {string} Matching key or ''.
+*/
+function matchQuickRange(from, to, keys, preferred, now) {
+	const hit = function(key) {
+		const b = quickRangeBounds(key, now);
+		return b[0] === (from || "") && b[1] === (to || "");
+	};
+	if (preferred && keys.indexOf(preferred) >= 0 && hit(preferred)) return preferred;
+	return keys.find(hit) || "";
+}
+/**
+* Toggle is-active on quick-range buttons so only the one matching from/to is lit.
+* @param {string} role - data-role shared by the buttons.
+* @param {string} from - Current start date.
+* @param {string} to - Current end date.
+* @param {string} [preferred] - Key to win a tie.
+* @returns {void}
+*/
+function syncQuickRangeChips(role, from, to, preferred) {
+	const buttons = Array.from(document.querySelectorAll("[data-role=\"" + role + "\"]"));
+	const active = matchQuickRange(from, to, buttons.map(function(b) {
+		return b.dataset.range;
+	}), preferred);
+	buttons.forEach(function(b) {
+		b.classList.toggle("is-active", active !== "" && b.dataset.range === active);
+	});
+}
+//#endregion
 //#region static/js/features/petty-cash/state.js
 var state_exports$7 = /* @__PURE__ */ __exportAll({ pettyCashState: () => pettyCashState });
 var pettyCashState = {
@@ -83,6 +149,7 @@ var page_exports$7 = /* @__PURE__ */ __exportAll({
 	pcResetFilter: () => pcResetFilter,
 	pcSetSaveButtonsDisabled: () => pcSetSaveButtonsDisabled,
 	pcSwitchModalStep: () => pcSwitchModalStep,
+	pcSyncRangeChips: () => pcSyncRangeChips,
 	renderPettyCash: () => renderPettyCash
 });
 var pcReports = [];
@@ -209,8 +276,8 @@ async function renderPettyCash() {
           <h2>🔍 報表查詢</h2>
           <p>可依報表期間交集 / 上傳人 / 狀態 / 關鍵字篩選</p>
           <div class="pc-filter-bar">
-            <div class="pc-field"><label>報表期間（起）</label><input id="pc-f-from" type="date"></div>
-            <div class="pc-field"><label>報表期間（迄）</label><input id="pc-f-to" type="date"></div>
+            <div class="pc-field"><label>報表期間（起）</label><input id="pc-f-from" type="date" data-action="pc-range-sync"></div>
+            <div class="pc-field"><label>報表期間（迄）</label><input id="pc-f-to" type="date" data-action="pc-range-sync"></div>
             <div class="pc-field"><label>報表歸屬人</label><select id="pc-f-person"><option value="">全部</option></select></div>
             <div class="pc-field"><label>報表類型</label><select id="pc-f-type"><option value="">全部</option><option value="general">一般零用金</option><option value="engineering">工程零用金</option></select></div><div class="pc-field"><label>狀態</label><select id="pc-f-status"><option value="">全部</option><option value="draft">草稿</option><option value="completed">已完成</option></select></div>
             <div class="pc-field pc-field--search"><label>檔名關鍵字</label><input id="pc-f-q" type="text" placeholder="檔名 / 歸屬人 / 製表人"></div>
@@ -466,24 +533,14 @@ function pcResetFilter() {
 	document.getElementById("pc-f-q").value = "";
 	pcQuickRange(PC_DEFAULT_RANGE);
 }
+function pcSyncRangeChips(preferred) {
+	syncQuickRangeChips("pc-range", document.getElementById("pc-f-from").value, document.getElementById("pc-f-to").value, preferred);
+}
 function pcQuickRange(k) {
-	document.querySelectorAll("[data-role=\"pc-range\"]").forEach((c) => c.classList.toggle("is-active", c.dataset.range === k));
-	const now = /* @__PURE__ */ new Date();
-	const f = document.getElementById("pc-f-from");
-	const t = document.getElementById("pc-f-to");
-	if (k === "month") {
-		f.value = _pcIso(new Date(now.getFullYear(), now.getMonth(), 1));
-		t.value = _pcIso(new Date(now.getFullYear(), now.getMonth() + 1, 0));
-	} else if (k === "prev") {
-		f.value = _pcIso(new Date(now.getFullYear(), now.getMonth() - 1, 1));
-		t.value = _pcIso(new Date(now.getFullYear(), now.getMonth(), 0));
-	} else if (k === "year") {
-		f.value = _pcIso(new Date(now.getFullYear(), 0, 1));
-		t.value = _pcIso(new Date(now.getFullYear(), 11, 31));
-	} else {
-		f.value = "";
-		t.value = "";
-	}
+	const bounds = quickRangeBounds(k);
+	document.getElementById("pc-f-from").value = bounds[0];
+	document.getElementById("pc-f-to").value = bounds[1];
+	pcSyncRangeChips(k);
 	pcPage = 1;
 	pcLoadHistory();
 }
@@ -1631,6 +1688,9 @@ var PC_ACTIONS = {
 	} },
 	"pc-reset-filter": { click: function() {
 		pcResetFilter();
+	} },
+	"pc-range-sync": { change: function() {
+		pcSyncRangeChips();
 	} },
 	"pc-range": { click: function(el) {
 		pcQuickRange(el.dataset.range);
@@ -5922,7 +5982,8 @@ var history_exports = /* @__PURE__ */ __exportAll({
 	wprLoadKpi: () => wprLoadKpi,
 	wprQuickRange: () => wprQuickRange,
 	wprResetFilter: () => wprResetFilter,
-	wprSetHistoryMonth: () => wprSetHistoryMonth
+	wprSetHistoryMonth: () => wprSetHistoryMonth,
+	wprSyncRangeChips: () => wprSyncRangeChips
 });
 /**
 * Load and render the appointment-based monthly KPI summary.
@@ -5960,14 +6021,22 @@ async function wprLoadKpi() {
 * @returns {void} Function result.
 */
 function wprSetHistoryMonth() {
-	var now = /* @__PURE__ */ new Date();
+	var bounds = quickRangeBounds("month");
 	var from = document.getElementById("wpr-from");
 	var to = document.getElementById("wpr-to");
-	if (from) from.value = wprIsoDate(new Date(now.getFullYear(), now.getMonth(), 1));
-	if (to) to.value = wprIsoDate(new Date(now.getFullYear(), now.getMonth() + 1, 0));
-	document.querySelectorAll("[data-role=\"wpr-range\"]").forEach(function(button) {
-		button.classList.toggle("is-active", button.dataset.range === "month");
-	});
+	if (from) from.value = bounds[0];
+	if (to) to.value = bounds[1];
+	wprSyncRangeChips();
+}
+/**
+* Light the quick-range chip matching the current from/to inputs (none for a custom range).
+* @param {string} [preferred] - Chip key that wins a tie, e.g. the one just clicked.
+* @returns {void} Function result.
+*/
+function wprSyncRangeChips(preferred) {
+	var from = document.getElementById("wpr-from");
+	var to = document.getElementById("wpr-to");
+	syncQuickRangeChips("wpr-range", from ? from.value : "", to ? to.value : "", preferred);
 }
 /**
 * Clear history filters and reload the default month.
@@ -5982,30 +6051,15 @@ function wprResetFilter() {
 /**
 * Apply a quick date range and reload history.
 * @param {string} type - Function input.
-* @param {HTMLElement} button - Function input.
 * @returns {void} Function result.
 */
-function wprQuickRange(type, button) {
-	var today = /* @__PURE__ */ new Date(), from = "", to = "";
-	if (type === "today") from = to = wprIsoDate(today);
-	if (type === "month") {
-		from = wprIsoDate(new Date(today.getFullYear(), today.getMonth(), 1));
-		to = wprIsoDate(new Date(today.getFullYear(), today.getMonth() + 1, 0));
-	}
-	if (type === "week") {
-		var day = today.getDay() || 7;
-		var start = new Date(today);
-		start.setDate(today.getDate() - day + 1);
-		from = wprIsoDate(start);
-		to = wprIsoDate(today);
-	}
-	if (button) document.querySelectorAll("[data-role=\"wpr-range\"]").forEach(function(item) {
-		item.classList.toggle("is-active", item === button);
-	});
+function wprQuickRange(type) {
+	var bounds = quickRangeBounds(type), from = bounds[0], to = bounds[1];
 	var fromInput = document.getElementById("wpr-from");
 	var toInput = document.getElementById("wpr-to");
 	if (fromInput) fromInput.value = from;
 	if (toInput) toInput.value = to;
+	wprSyncRangeChips(type);
 	wprLoadHistory(1);
 }
 /**
@@ -7502,8 +7556,8 @@ async function renderWorkProgress() {
         <details class="wpr-custom-range">
           <summary>自訂日期範圍</summary>
           <div class="wpr-history-filters">
-            <div class="wpr-filter-field"><label for="wpr-from">起始日</label><input type="date" id="wpr-from" aria-label="起始日期"></div>
-            <div class="wpr-filter-field"><label for="wpr-to">迄止日</label><input type="date" id="wpr-to" aria-label="迄止日期"></div>
+            <div class="wpr-filter-field"><label for="wpr-from">起始日</label><input type="date" id="wpr-from" aria-label="起始日期" data-action="wpr-range-sync"></div>
+            <div class="wpr-filter-field"><label for="wpr-to">迄止日</label><input type="date" id="wpr-to" aria-label="迄止日期" data-action="wpr-range-sync"></div>
           </div>
         </details>
         <div class="wpr-quick-filters">
@@ -7942,7 +7996,10 @@ var delegate$4 = createActionDelegate("wpr-", {
 		wprCloseConditionExport();
 	} },
 	"wpr-range": { click: function(el) {
-		wprQuickRange(el.dataset.range, el);
+		wprQuickRange(el.dataset.range);
+	} },
+	"wpr-range-sync": { change: function() {
+		wprSyncRangeChips();
 	} },
 	"wpr-history-page": { click: function(el) {
 		wprLoadHistory(Number(el.dataset.page));
@@ -13599,7 +13656,8 @@ window.__hvac = Object.freeze({
 	"features/work-progress/state.js": state_exports$2,
 	"features/work-progress/upload.js": upload_exports,
 	"features/work-progress/export.js": export_exports,
-	"features/shell/version-check.js": version_check_exports
+	"features/shell/version-check.js": version_check_exports,
+	"core/date-range.js": date_range_exports
 });
 configureShell();
 setUnauthorizedHandler(handleUnauthorized);

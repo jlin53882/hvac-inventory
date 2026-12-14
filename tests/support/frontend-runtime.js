@@ -45,6 +45,7 @@ const INVENTORY_MODEL = 'core/inventory-read-model.js';  // 庫存清單資料�
 const SHARED_MODEL = 'core/shared-read-model.js';        // 其他跨 feature 共用資料與 getter / setter
 const LEAF_MODULES = {
   createRequestGuard: 'core/request-guard.js', createKeyedRequestGuard: 'core/request-guard.js', createActionDelegate: 'core/actions.js',
+  quickRangeBounds: 'core/date-range.js', syncQuickRangeChips: 'core/date-range.js',
 };
 for (const name of ['getAllItems', 'getInventoryMeta', 'getInventoryFacets', 'setAllItems', 'setInventoryMeta', 'setInventoryFacets',
   'setInventoryPage', 'setInventoryStats', 'patchItem']) LEAF_MODULES[name] = INVENTORY_MODEL;

@@ -2,8 +2,9 @@
 
 import { apiFetch } from '../../core/api-client.js';
 import { esc } from '../../core/utils.js';
+import { quickRangeBounds, syncQuickRangeChips } from '../../core/date-range.js';
 import { wprClearPhotoManageStates, wprHistoryPageSize, workProgressState } from './state.js';
-import { wprCreatedByText, wprIsoDate, wprMonth, wprTimeText } from './format.js';
+import { wprCreatedByText, wprMonth, wprTimeText } from './format.js';
 
 /**
  * Load and render the appointment-based monthly KPI summary.
@@ -19,12 +20,22 @@ export async function wprLoadKpi() {
  * @returns {void} Function result.
  */
 export function wprSetHistoryMonth() {
-  var now = new Date();
+  var bounds = quickRangeBounds('month');
   var from = document.getElementById('wpr-from');
   var to = document.getElementById('wpr-to');
-  if (from) from.value = wprIsoDate(new Date(now.getFullYear(), now.getMonth(), 1));
-  if (to) to.value = wprIsoDate(new Date(now.getFullYear(), now.getMonth() + 1, 0));
-  document.querySelectorAll('[data-role="wpr-range"]').forEach(function(button) { button.classList.toggle('is-active', button.dataset.range === 'month'); });
+  if (from) from.value = bounds[0];
+  if (to) to.value = bounds[1];
+  wprSyncRangeChips();
+}
+/**
+ * Light the quick-range chip matching the current from/to inputs (none for a custom range).
+ * @param {string} [preferred] - Chip key that wins a tie, e.g. the one just clicked.
+ * @returns {void} Function result.
+ */
+export function wprSyncRangeChips(preferred) {
+  var from = document.getElementById('wpr-from');
+  var to = document.getElementById('wpr-to');
+  syncQuickRangeChips('wpr-range', from ? from.value : '', to ? to.value : '', preferred);
 }
 /**
  * Clear history filters and reload the default month.
@@ -39,19 +50,15 @@ export function wprResetFilter() {
 /**
  * Apply a quick date range and reload history.
  * @param {string} type - Function input.
- * @param {HTMLElement} button - Function input.
  * @returns {void} Function result.
  */
-export function wprQuickRange(type, button) {
-  var today = new Date(), from = '', to = '';
-  if (type === 'today') from = to = wprIsoDate(today);
-  if (type === 'month') { from = wprIsoDate(new Date(today.getFullYear(), today.getMonth(), 1)); to = wprIsoDate(new Date(today.getFullYear(), today.getMonth() + 1, 0)); }
-  if (type === 'week') { var day = today.getDay() || 7; var start = new Date(today); start.setDate(today.getDate() - day + 1); from = wprIsoDate(start); to = wprIsoDate(today); }
-  if (button) document.querySelectorAll('[data-role="wpr-range"]').forEach(function(item) { item.classList.toggle('is-active', item === button); });
+export function wprQuickRange(type) {
+  var bounds = quickRangeBounds(type), from = bounds[0], to = bounds[1];
   var fromInput = document.getElementById('wpr-from');
   var toInput = document.getElementById('wpr-to');
   if (fromInput) fromInput.value = from;
   if (toInput) toInput.value = to;
+  wprSyncRangeChips(type);
   wprLoadHistory(1);
 }
 /**

@@ -4,6 +4,7 @@
 import { apiFetch } from '../../core/api-client.js';
 import { createRequestGuard } from '../../core/request-guard.js';
 import { esc, toast } from '../../core/utils.js';
+import { quickRangeBounds, syncQuickRangeChips } from '../../core/date-range.js';
 import { pettyCashState } from './state.js';
 
 var pcReports = [];
@@ -148,8 +149,8 @@ export async function renderPettyCash() {
           <h2>🔍 報表查詢</h2>
           <p>可依報表期間交集 / 上傳人 / 狀態 / 關鍵字篩選</p>
           <div class="pc-filter-bar">
-            <div class="pc-field"><label>報表期間（起）</label><input id="pc-f-from" type="date"></div>
-            <div class="pc-field"><label>報表期間（迄）</label><input id="pc-f-to" type="date"></div>
+            <div class="pc-field"><label>報表期間（起）</label><input id="pc-f-from" type="date" data-action="pc-range-sync"></div>
+            <div class="pc-field"><label>報表期間（迄）</label><input id="pc-f-to" type="date" data-action="pc-range-sync"></div>
             <div class="pc-field"><label>報表歸屬人</label><select id="pc-f-person"><option value="">全部</option></select></div>
             <div class="pc-field"><label>報表類型</label><select id="pc-f-type"><option value="">全部</option><option value="general">一般零用金</option><option value="engineering">工程零用金</option></select></div><div class="pc-field"><label>狀態</label><select id="pc-f-status"><option value="">全部</option><option value="draft">草稿</option><option value="completed">已完成</option></select></div>
             <div class="pc-field pc-field--search"><label>檔名關鍵字</label><input id="pc-f-q" type="text" placeholder="檔名 / 歸屬人 / 製表人"></div>
@@ -429,22 +430,17 @@ export function pcResetFilter() {
   pcQuickRange(PC_DEFAULT_RANGE);
 }
 
+// 依目前起訖日期亮起對應快捷鈕；自訂範圍全部不亮
+export function pcSyncRangeChips(preferred) {
+  syncQuickRangeChips('pc-range', document.getElementById('pc-f-from').value, document.getElementById('pc-f-to').value, preferred);
+}
+
 // 快捷期間（本月/上月/今年/全部，以報表期間交集篩選）
 export function pcQuickRange(k) {
-  document.querySelectorAll('[data-role="pc-range"]').forEach(c => c.classList.toggle('is-active', c.dataset.range === k));
-  const now = new Date();
-  const f = document.getElementById('pc-f-from');
-  const t = document.getElementById('pc-f-to');
-  if (k === 'month') {
-    f.value = _pcIso(new Date(now.getFullYear(), now.getMonth(), 1));
-    t.value = _pcIso(new Date(now.getFullYear(), now.getMonth() + 1, 0));
-  } else if (k === 'prev') {
-    f.value = _pcIso(new Date(now.getFullYear(), now.getMonth() - 1, 1));
-    t.value = _pcIso(new Date(now.getFullYear(), now.getMonth(), 0));
-  } else if (k === 'year') {
-    f.value = _pcIso(new Date(now.getFullYear(), 0, 1));
-    t.value = _pcIso(new Date(now.getFullYear(), 11, 31));
-  } else { f.value = ''; t.value = ''; }
+  const bounds = quickRangeBounds(k);
+  document.getElementById('pc-f-from').value = bounds[0];
+  document.getElementById('pc-f-to').value = bounds[1];
+  pcSyncRangeChips(k);
   pcPage = 1;
   pcLoadHistory();
 }

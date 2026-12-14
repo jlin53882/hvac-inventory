@@ -8,7 +8,7 @@ import {
 } from './detail.js';
 import { wprCloseLeaveConfirmation, wprDiscardAndLeave, wprUpdateNoteCount } from './draft.js';
 import { wprCloseGallery, wprClosePendingGallery, wprGalleryMove, wprOpenGallery, wprOpenPendingGallery, wprPendingGalleryMove } from './gallery.js';
-import { wprLoadHistory, wprQuickRange, wprResetFilter } from './history.js';
+import { wprLoadHistory, wprQuickRange, wprResetFilter, wprSyncRangeChips } from './history.js';
 import { wprCloseConditionExport, wprConfirmConditionExport, wprExportPreviewPage, wprExportSingle, wprOpenConditionExport } from './export.js';
 import { wprCloseCreate, wprExport, wprHandleDateChange, wprHistoryToggled, wprOpenCreate, wprSelectJob } from './page.js';
 import { wprRenderJobs } from './day.js';
@@ -33,7 +33,8 @@ const WPR_ACTIONS = {
   'wpr-export-page': { click: function(el) { wprExportPreviewPage(Number(el.dataset.page)); } },
   'wpr-export-confirm': { click: function() { wprConfirmConditionExport(); } },
   'wpr-export-close': { click: function() { wprCloseConditionExport(); } },
-  'wpr-range': { click: function(el) { wprQuickRange(el.dataset.range, el); } },
+  'wpr-range': { click: function(el) { wprQuickRange(el.dataset.range); } },
+  'wpr-range-sync': { change: function() { wprSyncRangeChips(); } },
   'wpr-history-page': { click: function(el) { wprLoadHistory(Number(el.dataset.page)); } },
   // <details> 的 toggle 事件不冒泡，delegate 以 capture 接
   'wpr-history-toggle': { toggle: function(el) { wprHistoryToggled(el, id(el)); } },

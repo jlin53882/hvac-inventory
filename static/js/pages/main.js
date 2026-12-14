@@ -128,6 +128,7 @@ import * as m88 from '../features/work-progress/upload.js';
 import * as m89 from '../features/work-progress/export.js';
 import * as m90 from '../features/shell/version-check.js';
 import * as m91 from '../features/calendar/view-mode.js';
+import * as m92 from '../core/date-range.js';
 
 window.__hvac = Object.freeze({
   'components/card.js': m0,
@@ -222,6 +223,7 @@ window.__hvac = Object.freeze({
   'features/work-progress/upload.js': m88,
   'features/work-progress/export.js': m89,
   'features/shell/version-check.js': m90,
+  'core/date-range.js': m92,
 });
 
 // 先組裝 shell 的 port（切頁、資料重新整理後的畫面更新），之後各模組的 init 與使用者操作才可能用到
