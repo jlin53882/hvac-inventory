@@ -4,7 +4,7 @@ import { apiFetch } from '../../core/api-client.js';
 import { esc, toast } from '../../core/utils.js';
 import { wprCreatedByText, wprTimeText, wprOptionalNoteHtml } from './format.js';
 import { wprLoadHistory, wprLoadKpi } from './history.js';
-import { wprLoadDay } from './day.js';
+import { wprClearSavedSelection, wprForgetReport, wprLoadDay } from './day.js';
 import { wprClearPhotoManageStates, workProgressState } from './state.js';
 import { wprUploadProgressText, wprUploadWithProgress, wprValidatePhotoBatch } from './photo-upload.js';
 
@@ -214,6 +214,7 @@ export async function wprEditReport(id, targetId) {
     var report = await apiFetch('/api/work-progress/' + id);
     var overlay = document.createElement('div');
     overlay.className = 'wpr-edit-overlay';
+    overlay.id = 'wpr-edit-overlay';
     overlay.innerHTML = `
       <div class="wpr-edit-dialog" role="dialog" aria-modal="true" aria-labelledby="wpr-edit-title">
         <div class="wpr-edit-header"><h3 id="wpr-edit-title">✏️ 編輯工作進度回報</h3><button type="button" class="wpr-edit-close" data-wpr-edit-close aria-label="關閉">✕</button></div>
@@ -297,4 +298,4 @@ export function wprAddExistingPhotos(id, targetId) {
  * @param {number} id - Function input.
  * @returns {void} Function result.
  */
-export async function wprDeleteReport(id) { if (!window.confirm('確定刪除此工作進度？\n將一併刪除備註與所有施工照片，此動作無法復原。')) return; try { await apiFetch('/api/work-progress/' + id, {method:'DELETE'}); wprClearPhotoManageStates(function(targetId) { return targetId === 'wpr-detail-' + id || targetId === 'wpr-selected-report-detail-' + id; }); toast('工作進度已刪除', 'success'); wprLoadHistory(1); wprLoadDay(); wprLoadKpi(); } catch (error) { toast(error.message, 'error'); } }
+export async function wprDeleteReport(id) { if (!window.confirm('確定刪除此工作進度？\n將一併刪除備註與所有施工照片，此動作無法復原。')) return; try { await apiFetch('/api/work-progress/' + id, {method:'DELETE'}); wprClearPhotoManageStates(function(targetId) { return targetId === 'wpr-detail-' + id || targetId === 'wpr-selected-report-detail-' + id; }); toast('工作進度已刪除', 'success'); wprClearSavedSelection(id); wprForgetReport(id); wprLoadHistory(1); wprLoadDay(); wprLoadKpi(); } catch (error) { toast(error.message, 'error'); } }

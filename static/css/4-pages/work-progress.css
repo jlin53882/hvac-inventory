@@ -9,30 +9,12 @@
 [data-page="work-progress"] #content.wpr-content .wpr-header-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; flex: none; }
 [data-page="work-progress"] #content.wpr-content .wpr-export-row { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 [data-page="work-progress"] #content.wpr-content .wpr-export-row input[type="date"] { height: 36px; padding: 0 8px; border: 1px solid var(--c-border); border-radius: var(--r-md); background: var(--c-white); color: var(--c-text); font: inherit; }
-[data-page="work-progress"] #content.wpr-content .wpr-eyebrow { color: var(--c-primary); font-size: var(--fs-12); font-weight: var(--fw-bold); letter-spacing: .08em; margin-bottom: 5px; }
 [data-page="work-progress"] #content.wpr-content .wpr-page-header h1 { margin: 0; font-size: var(--fs-28); letter-spacing: -.02em; }
-[data-page="work-progress"] #content.wpr-content .wpr-page-header p, [data-page="work-progress"] #content.wpr-content .wpr-section-heading p { color: var(--c-muted); margin: 6px 0 0; font-size: var(--fs-13); }
-[data-page="work-progress"] #content.wpr-content .wpr-kpi-card .wpr-section-heading { margin-bottom: 12px; }
-[data-page="work-progress"] #content.wpr-content .wpr-kpi-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
-[data-page="work-progress"] #content.wpr-content .wpr-kpi { min-width: 0; padding: 11px 8px; border: 1px solid var(--c-border); border-radius: var(--r-md); background: var(--c-surface-2); text-align: center; }
-[data-page="work-progress"] #content.wpr-content .wpr-kpi span { display: block; color: var(--c-muted); font-size: var(--fs-11); }
-[data-page="work-progress"] #content.wpr-content .wpr-kpi strong { display: block; margin-top: 4px; color: var(--c-primary); font-size: var(--fs-20); }
-[data-page="work-progress"] #content.wpr-content .wpr-kpi-meta { margin-top: 11px; color: var(--c-muted); font-size: var(--fs-12); text-align: right; }
+[data-page="work-progress"] #content.wpr-content .wpr-section-heading p { color: var(--c-muted); margin: 6px 0 0; font-size: var(--fs-13); }
 [data-page="work-progress"] #content.wpr-content .wpr-hint { margin-top: 11px; color: var(--c-border-control); font-size: var(--fs-11); line-height: 1.5; }
-[data-page="work-progress"] #content.wpr-content .wpr-layout { display: grid; gap: 16px; align-items: start; }
-@media (min-width: 960px) {
-  [data-page="work-progress"] #content.wpr-content .wpr-layout { grid-template-columns: 1.05fr .95fr; }
-  [data-page="work-progress"] #content.wpr-content .wpr-history-card { grid-column: 1 / -1; }
-}
-[data-page="work-progress"] #content.wpr-content .wpr-side { display: grid; gap: 16px; }
 [data-page="work-progress"] #content.wpr-content .wpr-card { background: var(--c-white); border: 1px solid var(--c-border); border-radius: var(--r-lg); padding: 20px; box-shadow: 0 3px 12px color-mix(in srgb, var(--c-primary-strong) 5%, transparent); }
 [data-page="work-progress"] #content.wpr-content .wpr-section-heading { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
 [data-page="work-progress"] #content.wpr-content .wpr-section-heading h2 { margin: 0; font-size: var(--fs-16); }
-[data-page="work-progress"] #content.wpr-content .wpr-info { padding: 20px; border-radius: var(--r-lg); background: linear-gradient(135deg, var(--c-primary-strong), var(--c-primary)); color: var(--c-white); }
-[data-page="work-progress"] #content.wpr-content .wpr-info h3 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: var(--fs-14); }
-[data-page="work-progress"] #content.wpr-content .wpr-info ul { display: grid; gap: 9px; margin: 12px 0 0; padding: 0; list-style: none; color: rgba(255,255,255,.94); font-size: var(--fs-13); }
-[data-page="work-progress"] #content.wpr-content .wpr-info li { display: flex; gap: 8px; align-items: flex-start; }
-[data-page="work-progress"] #content.wpr-content .wpr-info-badges { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
 [data-page="work-progress"] #content.wpr-content .wpr-badge { padding: 3px 7px; border: 1px solid rgba(255,255,255,.28); border-radius: var(--r-pill); background: rgba(255,255,255,.18); color: var(--c-white); font-size: var(--fs-11); font-weight: var(--fw-bold); }
 [data-page="work-progress"] #content.wpr-content .wpr-field { margin-top: 15px; }
 [data-page="work-progress"] #content.wpr-content .wpr-field > label, [data-page="work-progress"] #content.wpr-content .wpr-calendar-note label, [data-page="work-progress"] #content.wpr-content .wpr-detail-note label { display: block; color: var(--c-text-2); font-size: var(--fs-12); font-weight: var(--fw-bold); margin-bottom: 6px; }
@@ -40,7 +22,7 @@
 [data-page="work-progress"] #content.wpr-content .wpr-field input[type="date"], [data-page="work-progress"] #content.wpr-content .wpr-field input[type="text"], [data-page="work-progress"] #content.wpr-content .wpr-field textarea, [data-page="work-progress"] #content.wpr-content .wpr-history-filters input { box-sizing: border-box; width: 100%; border: 1px solid var(--c-border-strong); border-radius: var(--r-md); background: var(--c-white); padding: 10px 11px; color: var(--c-text); font: inherit; }
 [data-page="work-progress"] #content.wpr-content .wpr-field textarea { resize: vertical; min-height: 108px; }
 [data-page="work-progress"] #content.wpr-content .wpr-create-progress-section, [data-page="work-progress"] #content.wpr-content .wpr-create-calendar-section { display: grid; gap: 7px; padding: 12px; border: 1px solid var(--c-border); border-radius: var(--r-md); background: var(--c-surface-2); }
-[data-page="work-progress"] #content.wpr-content .wpr-create-progress-section h3, [data-page="work-progress"] #content.wpr-content .wpr-create-calendar-section h3 { margin: 0; color: var(--c-primary-strong); font-size: var(--fs-14); }
+[data-page="work-progress"] #content.wpr-content .wpr-create-progress-section h3 { margin: 0; color: var(--c-primary-strong); font-size: var(--fs-14); }
 [data-page="work-progress"] #content.wpr-content .wpr-create-creator, [data-page="work-progress"] #content.wpr-content .wpr-create-source-hint { color: var(--c-muted); font-size: var(--fs-11); line-height: 1.5; }
 [data-page="work-progress"] #content.wpr-content .wpr-create-creator { color: var(--c-text-2); font-weight: var(--fw-medium); }
 [data-page="work-progress"] #content.wpr-content .wpr-create-calendar-grid { display: grid; gap: 7px; }
@@ -188,13 +170,59 @@
 [data-page="work-progress"] .wpr-readonly-permission-icon { font-size: var(--fs-28); line-height: 1; }
 [data-page="work-progress"] .wpr-readonly-permission h2 { margin: 0; color: var(--c-text); font-size: var(--fs-20); }
 [data-page="work-progress"] .wpr-readonly-permission p { max-width: 34rem; margin: 0; line-height: 1.7; }
+[data-page="work-progress"] #content.wpr-content .wpr-kpi-card .wpr-section-heading { margin-bottom: 12px; }
+[data-page="work-progress"] #content.wpr-content .wpr-kpi-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+[data-page="work-progress"] #content.wpr-content .wpr-kpi { min-width: 0; padding: 11px 8px; border: 1px solid var(--c-border); border-radius: var(--r-md); background: var(--c-surface-2); text-align: center; }
+[data-page="work-progress"] #content.wpr-content .wpr-kpi span { display: block; color: var(--c-muted); font-size: var(--fs-11); }
+[data-page="work-progress"] #content.wpr-content .wpr-kpi strong { display: block; margin-top: 4px; color: var(--c-primary); font-size: var(--fs-20); }
+[data-page="work-progress"] #content.wpr-content .wpr-kpi-meta { margin-top: 11px; color: var(--c-muted); font-size: var(--fs-12); text-align: right; grid-column: 1 / -1; }
+[data-page="work-progress"] #content.wpr-content .wpr-info { padding: 20px; border-radius: var(--r-lg); background: linear-gradient(135deg, var(--c-primary-strong), var(--c-primary)); color: var(--c-white); }
+[data-page="work-progress"] #content.wpr-content .wpr-info h3 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: var(--fs-14); }
+[data-page="work-progress"] #content.wpr-content .wpr-info ul { display: grid; gap: 9px; margin: 12px 0 0; padding: 0; list-style: none; color: rgba(255,255,255,.94); font-size: var(--fs-13); }
+[data-page="work-progress"] #content.wpr-content .wpr-info li { display: flex; gap: 8px; align-items: flex-start; }
+[data-page="work-progress"] #content.wpr-content .wpr-info-badges { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+[data-page="work-progress"] #content.wpr-content .wpr-summary { display: grid; gap: 16px; margin-bottom: 16px; }
+@media (min-width: 960px) {
+  [data-page="work-progress"] #content.wpr-content .wpr-summary { grid-template-columns: 1.05fr .95fr; align-items: stretch; }
+}
+/* 建立工作進度：按鈕 + 彈窗（手機為底部面板，電腦為左右兩欄） */
+[data-page="work-progress"] #content.wpr-content .wpr-create-row { margin: 0 0 16px; }
+[data-page="work-progress"] #content.wpr-content .wpr-create-row .wpr-readonly-permission { padding: 14px 16px; border: 1px dashed var(--c-border-strong); border-radius: var(--r-lg); background: var(--c-white); }
+[data-page="work-progress"] #content.wpr-content .wpr-create-row .wpr-readonly-permission-icon { display: none; }
+[data-page="work-progress"] #content.wpr-content .wpr-create-row .wpr-readonly-permission h2 { font-size: var(--fs-14); }
+[data-page="work-progress"] #content.wpr-content .wpr-create-overlay { position: fixed; inset: 0; z-index: var(--z-overlay); display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(15,23,42,.55); }
+[data-page="work-progress"] #content.wpr-content .wpr-create-overlay[hidden] { display: none; }
+[data-page="work-progress"] #content.wpr-content .wpr-create-modal:focus { outline: none; }
+[data-page="work-progress"] #content.wpr-content .wpr-create-modal { display: flex; flex-direction: column; width: min(900px, 100%); max-height: 92vh; overflow: hidden; border-radius: var(--r-lg); background: var(--c-white); box-shadow: 0 20px 60px rgba(15,23,42,.3); }
+[data-page="work-progress"] #content.wpr-content .wpr-create-modal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--c-border); }
+[data-page="work-progress"] #content.wpr-content .wpr-create-modal-head h2 { margin: 0; font-size: var(--fs-16); }
+[data-page="work-progress"] #content.wpr-content .wpr-create-modal-head p { margin: 2px 0 0; color: var(--c-muted); font-size: var(--fs-12); }
+[data-page="work-progress"] #content.wpr-content .wpr-create-body { min-height: 0; overflow-y: auto; padding: 0 16px 16px; }
+[data-page="work-progress"] #content.wpr-content .wpr-create-body .wpr-save-button { position: sticky; bottom: 0; z-index: 1; margin-top: 16px; }
+[data-page="work-progress"] #content.wpr-content .wpr-field > label.wpr-only-todo { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; color: var(--c-text-2); font-size: var(--fs-12); font-weight: var(--fw-medium); cursor: pointer; }
+[data-page="work-progress"] #content.wpr-content .wpr-create-body .wpr-job-card { align-items: center; padding: 10px 12px; }
+[data-page="work-progress"] #content.wpr-content .wpr-create-body .wpr-job-body > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+[data-page="work-progress"] #content.wpr-content .wpr-create-calendar-section > summary { cursor: pointer; color: var(--c-primary); font-size: var(--fs-13); font-weight: var(--fw-bold); }
+[data-page="work-progress"] #content.wpr-content .wpr-create-calendar-section[open] > summary { margin-bottom: 8px; }
+[data-page="work-progress"] #content.wpr-content .wpr-custom-range { margin: 10px 0 0; }
+[data-page="work-progress"] #content.wpr-content .wpr-custom-range > summary { cursor: pointer; color: var(--c-primary); font-size: var(--fs-12); font-weight: var(--fw-bold); }
+[data-page="work-progress"] #content.wpr-content .wpr-custom-range .wpr-history-filters { margin-top: 8px; }
+@media (min-width: 768px) {
+  [data-page="work-progress"] #content.wpr-content .wpr-create-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 20px; align-items: start; }
+  [data-page="work-progress"] #content.wpr-content .wpr-create-body > .wpr-create-pick { grid-column: 1; }
+  [data-page="work-progress"] #content.wpr-content .wpr-create-body > .wpr-create-progress-section { grid-column: 2; margin-top: 15px; }
+  [data-page="work-progress"] #content.wpr-content .wpr-create-body > .wpr-save-button { grid-column: 1 / -1; }
+}
+@media (max-width: 767px) {
+  [data-page="work-progress"] #content.wpr-content .wpr-create-open { width: 100%; }
+  [data-page="work-progress"] #content.wpr-content .wpr-create-overlay { align-items: flex-end; padding: 0; }
+  [data-page="work-progress"] #content.wpr-content .wpr-create-modal { width: 100%; max-height: 94dvh; border-radius: var(--r-lg) var(--r-lg) 0 0; }
+}
 @media (max-width: 767px) {
   [data-page="work-progress"] #content.wpr-content .wpr-wrap { padding: 18px 12px 80px; }
   [data-page="work-progress"] #content.wpr-content .wpr-page-header { display: block; }
   [data-page="work-progress"] #content.wpr-content .wpr-page-header h1 { font-size: var(--fs-20); }
   [data-page="work-progress"] #content.wpr-content .wpr-header-actions { align-items: stretch; margin-top: 12px; }
-  [data-page="work-progress"] #content.wpr-content .wpr-layout { display: block; }
-  [data-page="work-progress"] #content.wpr-content .wpr-side { margin-top: 14px; }
   [data-page="work-progress"] #content.wpr-content .wpr-history-card { margin-top: 14px; }
   [data-page="work-progress"] #content.wpr-content .wpr-card { padding: 15px; border-radius: var(--r-lg); }
   [data-page="work-progress"] #content.wpr-content .wpr-photo-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }

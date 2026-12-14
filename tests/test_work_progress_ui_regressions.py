@@ -161,11 +161,63 @@ def test_upload_progress_runtime_contract():
     assert "work progress upload progress runtime ok" in result.stdout
 
 
-def test_work_progress_export_button_sits_under_history_button_and_defaults_to_today():
-    """頁首同一排依序為日期、匯出 Excel、查看歷史，日期預設今天，呼叫 /api/work-progress/export。"""
+def test_work_progress_export_button_sits_in_header_and_defaults_to_today():
+    """頁首只留日期與匯出 Excel（「查看歷史」已移除），日期預設今天，呼叫 /api/work-progress/export。"""
     page = _read(WORK_PROGRESS_JS)
     actions = (ROOT / "static/js/features/work-progress/actions.js").read_text(encoding="utf-8")
-    assert page.index('id="wpr-export-date"') < page.index('data-action="wpr-export"') < page.index('data-action="wpr-scroll-history"')
+    assert page.index('id="wpr-export-date"') < page.index('data-action="wpr-export"') < page.index('id="wpr-create-row"')
+    assert "wpr-scroll-history" not in page and "wpr-scroll-history" not in actions
     assert 'id="wpr-export-date" value="${esc(wprIsoDate())}"' in page
     assert "/api/work-progress/export?date=" in page
     assert "'wpr-export'" in actions and "wprExport" in actions
+
+
+def test_work_progress_create_moves_into_dialog_opened_by_button():
+    """改版：主畫面是歷史清單；「＋ 建立工作進度」按鈕才開表單彈窗，使用流程卡與本月概況保留在歷史清單上方。"""
+    page = _read(WORK_PROGRESS_JS)
+    actions = (ROOT / "static/js/features/work-progress/actions.js").read_text(encoding="utf-8")
+    upload = (ROOT / "static/js/features/work-progress/upload.js").read_text(encoding="utf-8")
+    css = (ROOT / "static/css/4-pages/work-progress.css").read_text(encoding="utf-8")
+    # 建立按鈕在歷史區之前，表單放在 hidden 的彈窗內
+    assert page.index('id="wpr-create-row"') < page.index('id="wpr-history"') < page.index('id="wpr-create-overlay"')
+    assert "＋ 建立工作進度" in page and 'data-action="wpr-create-open"' in page
+    assert 'id="wpr-create-overlay" hidden' in page and 'id="wpr-create"' in page
+    # 檢視權限者看不到建立按鈕
+    render_block = page.split("export function wprRenderCreate()", 1)[1].split("create.innerHTML = `", 1)[0]
+    assert "if (!wprCanCreate())" in render_block and "wpr-readonly-permission" in render_block
+    # 關閉彈窗遇未儲存內容要確認；儲存成功後自動關閉
+    assert "wprHasUnsavedChanges()" in page.split("export function wprCloseCreate()", 1)[1]
+    assert "wprRequestDraftReset(wprHideCreate)" in page
+    assert "wprHideCreate();" in upload
+    assert "'wpr-create-open'" in actions and "'wpr-create-close'" in actions
+    # 使用流程卡與本月概況（客戶要求保留）位於建立按鈕之後、歷史清單之前
+    assert page.index('id="wpr-create-row"') < page.index("使用流程") < page.index("本月概況") < page.index('id="wpr-history"')
+    assert 'id="wpr-kpi"' in page and "wprLoadKpi()" in page
+    # 工作清單預設只看尚未回報；行事曆資料預設折疊
+    assert "wprOnlyTodo: true" in (ROOT / "static/js/features/work-progress/state.js").read_text(encoding="utf-8")
+    assert 'data-action="wpr-only-todo"' in page
+    assert '<details class="wpr-create-calendar-section">' in page
+    assert ".wpr-create-overlay" in css and ".wpr-create-modal" in css
+    assert ".wpr-history-jump" not in css and ".wpr-summary" in css
+
+
+def test_work_progress_create_dialog_runtime_contract():
+    """換日期 / 重開草稿不殘留舊工作、上傳中不可關窗、關窗讓慢回應失效、載入失敗不誤報「無工作」（codex 審查第 1 輪）。"""
+    result = subprocess.run(
+        ["node", str(ROOT / "tests/work_progress_create_dialog_runtime.test.js")],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=120,
+    )
+    assert result.returncode == 0, f"create dialog runtime failed:\n{result.stdout}\n{result.stderr}"
+    assert "work progress create dialog runtime ok" in result.stdout
+
+
+def test_work_progress_create_dialog_sits_below_toast_and_closes_with_escape():
+    """建立彈窗層級要低於 toast（錯誤提示不被蓋住）；Esc 可關窗但不搶走確認視窗。"""
+    css = (ROOT / "static/css/4-pages/work-progress.css").read_text(encoding="utf-8")
+    page = _read(WORK_PROGRESS_JS)
+    overlay_rule = next(line for line in css.splitlines() if ".wpr-create-overlay {" in line)
+    assert "z-index: var(--z-overlay)" in overlay_rule
+    assert "key !== 'Escape'" in page and "wpr-unsaved-overlay" in page

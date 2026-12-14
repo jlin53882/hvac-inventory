@@ -4,7 +4,7 @@ import { esc, toast } from '../../core/utils.js';
 import { wprClearPendingFiles } from './pending-photos.js';
 import { wprTimeText } from './format.js';
 import { wprLoadHistory, wprLoadKpi } from './history.js';
-import { wprCanCreate, wprRenderCreate } from './page.js';
+import { wprCanCreate, wprHideCreate, wprRenderCreate } from './page.js';
 import { wprLoadDay } from './day.js';
 import { workProgressState } from './state.js';
 import { wprUploadProgressText, wprUploadWithProgress } from './photo-upload.js';
@@ -48,6 +48,10 @@ async function wprConfirmSubmit() {
   var snapshot = workProgressState.wprPendingSubmit;
   var button = document.querySelector('[data-wpr-confirm-submit]');
   if (!snapshot || !button) return;
+  workProgressState.wprSubmitting = true;
+  var overlay = document.getElementById('wpr-confirm-overlay');
+  var cancels = overlay ? overlay.querySelectorAll('[data-wpr-confirm-cancel]') : [];
+  cancels.forEach(function(item) { item.disabled = true; });
   button.disabled = true;
   button.textContent = '儲存中…';
   var form = new FormData();
@@ -59,13 +63,17 @@ async function wprConfirmSubmit() {
     await wprUploadWithProgress('/api/work-progress', form, function(phase, percent) {
       button.textContent = wprUploadProgressText(phase, percent);
     });
+    workProgressState.wprSubmitting = false;
     wprCloseSubmitConfirmation();
     wprClearPendingFiles();
     workProgressState.wprCurrentReport = null;
     wprRenderCreate();
+    wprHideCreate();
     await Promise.all([wprLoadDay(), wprLoadHistory(1), wprLoadKpi()]);
     toast('工作進度已儲存', 'success');
   } catch (error) {
+    workProgressState.wprSubmitting = false;
+    cancels.forEach(function(item) { item.disabled = false; });
     button.disabled = false;
     button.textContent = '確認儲存';
     toast(error.message, 'error');
@@ -78,6 +86,7 @@ async function wprConfirmSubmit() {
  */
 export async function wprSubmit() {
   if (!wprCanCreate()) { toast('沒有新增工作進度回報的權限', 'error'); return; }
+  if (workProgressState.wprSubmitting || document.getElementById('wpr-unsaved-overlay')) return;
   if (workProgressState.wprPendingSubmit || !workProgressState.wprCurrentReport || !workProgressState.wprCurrentReport.appointment_id || workProgressState.wprReportsByAppointment[workProgressState.wprCurrentReport.appointment_id]) return;
   var uploader = document.getElementById('wpr-uploader');
   var uploaderName = uploader ? uploader.value.trim() : '';
@@ -85,6 +94,8 @@ export async function wprSubmit() {
   if (!uploaderName) { toast('請填寫回報人顯示名稱', 'error'); return; }
   if (uploaderName.length > 50) { toast('回報人顯示名稱最多 50 字', 'error'); return; }
   if (note && note.value.length > 1000) { toast('工作進度最多 1000 字', 'error'); return; }
+  var current = workProgressState.wprCurrentReport;
+  if (!workProgressState.wprAppointments.some(function(job) { return job.id === current.appointment_id; })) { toast('工作清單已更新，請重新選擇工作', 'error'); return; }
   var snapshot = wprBuildSubmitSnapshot();
   if (snapshot) wprOpenSubmitConfirmation(snapshot);
 }

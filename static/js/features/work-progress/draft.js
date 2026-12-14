@@ -3,6 +3,7 @@
 import { navigateToTab } from '../shell/navigation.js';
 import { wprClosePendingGallery } from './gallery.js';
 import { wprClearPendingFiles } from './pending-photos.js';
+import { wprClearSelectedPhotoManage, wprRenderJobs } from './day.js';
 import { workProgressState } from './state.js';
 
 var wprBeforeUnloadInstalled = false;
@@ -67,7 +68,7 @@ export function wprRequestDraftReset(action, restoreDate) {
  * @returns {void} Function result.
  */
 function wprOpenUnsavedConfirmation(request) {
-  if (workProgressState.wprPendingSubmit) return;
+  if (workProgressState.wprPendingSubmit || workProgressState.wprSubmitting) return;
   wprLeaveRequest = request;
   var old = document.getElementById('wpr-unsaved-overlay');
   if (old) old.remove();
@@ -76,6 +77,8 @@ function wprOpenUnsavedConfirmation(request) {
   overlay.id = 'wpr-unsaved-overlay';
   overlay.innerHTML = '<div class="wpr-unsaved-dialog" role="dialog" aria-modal="true" aria-labelledby="wpr-unsaved-title"><h3 id="wpr-unsaved-title">尚未儲存工作進度</h3><p>目前輸入內容與待上傳照片尚未儲存。<br>離開後這些內容將會遺失。</p><div class="wpr-unsaved-actions"><button type="button" class="btn btn--secondary btn--md" data-action="wpr-leave-cancel">繼續編輯</button><button type="button" class="btn btn--danger btn--md" data-action="wpr-leave-discard">放棄並離開</button></div></div>';
   document.body.appendChild(overlay);
+  var firstButton = overlay.querySelector('button');
+  if (firstButton) firstButton.focus();
 }
 
 /**
@@ -104,11 +107,14 @@ function wprResetCreateDraft() {
   var uploader = document.getElementById('wpr-uploader');
   if (note) { note.value = ''; wprUpdateNoteCount(); }
   if (uploader) uploader.value = workProgressState.wprInitialUploaderName;
+  workProgressState.wprSelectGuard.invalidate();
+  wprClearSelectedPhotoManage();
   workProgressState.wprCurrentReport = null;
   var area = document.getElementById('wpr-selected-area');
   if (area) { area.hidden = true; area.innerHTML = ''; }
   var save = document.getElementById('wpr-save');
   if (save) save.disabled = true;
+  wprRenderJobs();
 }
 
 /**
@@ -116,6 +122,7 @@ function wprResetCreateDraft() {
  * @returns {void} Function result.
  */
 export function wprDiscardAndLeave() {
+  if (workProgressState.wprSubmitting) return;
   var request = wprLeaveRequest;
   wprCloseLeaveConfirmation();
   wprCloseSubmitConfirmation();

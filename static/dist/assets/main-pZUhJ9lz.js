@@ -5703,6 +5703,10 @@ var state_exports$2 = /* @__PURE__ */ __exportAll({
 	wprHistoryPageSize: () => 20
 });
 var workProgressState = {
+	wprSubmitting: false,
+	wprDayLoading: false,
+	wprDayError: "",
+	wprOnlyTodo: true,
 	wprSelectedFiles: [],
 	wprAppointments: [],
 	wprReportsByAppointment: {},
@@ -5887,8 +5891,12 @@ function wprHistoryCard(report) {
 //#endregion
 //#region static/js/features/work-progress/day.js
 var day_exports = /* @__PURE__ */ __exportAll({
+	wprClearSavedSelection: () => wprClearSavedSelection,
+	wprClearSelectedPhotoManage: () => wprClearSelectedPhotoManage,
+	wprForgetReport: () => wprForgetReport,
 	wprLoadDay: () => wprLoadDay,
-	wprRenderJobs: () => wprRenderJobs
+	wprRenderJobs: () => wprRenderJobs,
+	wprResetDayData: () => wprResetDayData
 });
 /**
 * Load appointments and existing reports for the selected work date.
@@ -5897,13 +5905,19 @@ var day_exports = /* @__PURE__ */ __exportAll({
 async function wprLoadDay() {
 	var dateInput = document.getElementById("wpr-date");
 	if (!dateInput) return;
-	var dateValue = dateInput.value;
+	var dateValue = workProgressState.wprCurrentDateValue || dateInput.value;
 	var token = workProgressState.wprDayGuard.next();
+	workProgressState.wprDayError = "";
+	if (!workProgressState.wprAppointments.length) {
+		workProgressState.wprDayLoading = true;
+		wprRenderJobs();
+	}
 	try {
 		var jobs = await apiFetch("/api/appointments?date=" + encodeURIComponent(dateValue));
 		if (!workProgressState.wprDayGuard.isCurrent(token)) return;
 		var reports = await apiFetch("/api/work-progress?from_date=" + encodeURIComponent(dateValue) + "&to_date=" + encodeURIComponent(dateValue) + "&page_size=100");
 		if (!workProgressState.wprDayGuard.isCurrent(token)) return;
+		workProgressState.wprDayLoading = false;
 		workProgressState.wprAppointments = jobs || [];
 		workProgressState.wprCurrentDateValue = dateValue;
 		workProgressState.wprReportsByAppointment = {};
@@ -5913,10 +5927,80 @@ async function wprLoadDay() {
 		wprRenderJobs();
 	} catch (error) {
 		if (!workProgressState.wprDayGuard.isCurrent(token)) return;
-		workProgressState.wprAppointments = [];
-		var list = document.getElementById("wpr-job-list");
-		if (list) list.innerHTML = "<div class=\"wpr-empty\">⚠️ 無法載入當日工作：" + esc(error.message) + "</div>";
+		workProgressState.wprDayLoading = false;
+		if (workProgressState.wprAppointments.length) {
+			toast("無法更新當日工作：" + (error.message || "未知錯誤"), "error");
+			return;
+		}
+		workProgressState.wprDayError = error.message || "未知錯誤";
+		wprRenderJobs();
 	}
+}
+/**
+* Forget photo-management selections made inside the create dialog's selected-report panel.
+* @returns {void} Function result.
+*/
+function wprClearSelectedPhotoManage() {
+	wprClearPhotoManageStates(function(targetId) {
+		return targetId.indexOf("wpr-selected-report-detail-") === 0;
+	});
+}
+/**
+* Drop the previous day's jobs, reports and selection so a stale list can never be picked or saved on a new date.
+* @returns {void} Function result.
+*/
+function wprResetDayData() {
+	workProgressState.wprSelectGuard.invalidate();
+	wprClearSelectedPhotoManage();
+	workProgressState.wprAppointments = [];
+	workProgressState.wprReportsByAppointment = {};
+	workProgressState.wprCurrentReport = null;
+	workProgressState.wprDayError = "";
+	workProgressState.wprDayLoading = true;
+	var area = document.getElementById("wpr-selected-area");
+	if (area) {
+		area.hidden = true;
+		area.innerHTML = "";
+	}
+	var save = document.getElementById("wpr-save");
+	if (save) save.disabled = true;
+	var list = document.getElementById("wpr-job-list");
+	if (list) list.innerHTML = "<div class=\"wpr-empty\">載入當日工作中…</div>";
+	var label = document.getElementById("wpr-only-todo-text");
+	if (label) label.textContent = "只看尚未回報";
+}
+/**
+* Drop a deleted report from the per-appointment index right away, so the job list does not wait for a reload to show it as unreported.
+* @param {number} reportId - Deleted report id.
+* @returns {void} Function result.
+*/
+function wprForgetReport(reportId) {
+	var byAppointment = workProgressState.wprReportsByAppointment;
+	Object.keys(byAppointment).forEach(function(key) {
+		if (byAppointment[key] && byAppointment[key].id === reportId) delete byAppointment[key];
+	});
+	wprRenderJobs();
+}
+/**
+* Clear a selected job that already has a saved report (it is not a draft), keeping real drafts untouched.
+* @param {number} [onlyReportId] - When given, only clear if the selection is this report.
+* @returns {void} Function result.
+*/
+function wprClearSavedSelection(onlyReportId) {
+	var current = workProgressState.wprCurrentReport;
+	if (!current || !current.id) return;
+	if (onlyReportId !== void 0 && current.id !== onlyReportId) return;
+	workProgressState.wprSelectGuard.invalidate();
+	wprClearSelectedPhotoManage();
+	workProgressState.wprCurrentReport = null;
+	var area = document.getElementById("wpr-selected-area");
+	if (area) {
+		area.hidden = true;
+		area.innerHTML = "";
+	}
+	var save = document.getElementById("wpr-save");
+	if (save) save.disabled = true;
+	wprRenderJobs();
 }
 /**
 * Render appointment cards with their reported status.
@@ -5925,11 +6009,35 @@ async function wprLoadDay() {
 function wprRenderJobs() {
 	var list = document.getElementById("wpr-job-list");
 	if (!list) return;
+	var label = document.getElementById("wpr-only-todo-text");
+	if (workProgressState.wprDayLoading) {
+		if (label) label.textContent = "只看尚未回報";
+		list.innerHTML = "<div class=\"wpr-empty\">載入當日工作中…</div>";
+		return;
+	}
+	if (workProgressState.wprDayError) {
+		if (label) label.textContent = "只看尚未回報";
+		list.innerHTML = "<div class=\"wpr-empty\">⚠️ 無法載入當日工作：" + esc(workProgressState.wprDayError) + "</div>";
+		return;
+	}
 	if (!workProgressState.wprAppointments.length) {
+		if (label) label.textContent = "只看尚未回報（0）";
 		list.innerHTML = "<div class=\"wpr-empty\">📅 此日期尚無工作安排<br><a href=\"/\">前往行事曆</a></div>";
 		return;
 	}
-	list.innerHTML = workProgressState.wprAppointments.map(function(job) {
+	var todoCount = workProgressState.wprAppointments.filter(function(job) {
+		return !workProgressState.wprReportsByAppointment[job.id];
+	}).length;
+	if (label) label.textContent = "只看尚未回報（" + todoCount + "）";
+	var visible = workProgressState.wprAppointments.filter(function(job) {
+		var selected = workProgressState.wprCurrentReport && workProgressState.wprCurrentReport.appointment_id === job.id;
+		return !workProgressState.wprOnlyTodo || selected || !workProgressState.wprReportsByAppointment[job.id];
+	});
+	if (!visible.length) {
+		list.innerHTML = "<div class=\"wpr-empty\">✅ 當日工作都已回報<br><small>取消「只看尚未回報」可查看全部。</small></div>";
+		return;
+	}
+	list.innerHTML = visible.map(function(job) {
 		var existing = workProgressState.wprReportsByAppointment[job.id];
 		var selected = workProgressState.wprCurrentReport && workProgressState.wprCurrentReport.appointment_id === job.id;
 		return "<button type=\"button\" class=\"wpr-job-card " + (selected ? "is-selected" : "") + "\" data-action=\"wpr-select-job\" data-id=\"" + job.id + "\"><span class=\"wpr-job-radio\">" + (selected ? "●" : "○") + "</span><span class=\"wpr-job-body\"><strong>" + wprTimeText(job) + "</strong><b>" + esc(job.service_name || "未指定服務") + "</b><span>👤 " + esc(job.client_name || "") + "</span>" + (job.address ? "<span>📍 " + esc(job.address) + "</span>" : "") + "</span><span class=\"wpr-job-status\">" + (existing ? "✅ 已回報" : "尚未回報") + "</span></button>";
@@ -6268,6 +6376,7 @@ async function wprEditReport(id, targetId) {
 		var report = await apiFetch("/api/work-progress/" + id);
 		var overlay = document.createElement("div");
 		overlay.className = "wpr-edit-overlay";
+		overlay.id = "wpr-edit-overlay";
 		overlay.innerHTML = `
       <div class="wpr-edit-dialog" role="dialog" aria-modal="true" aria-labelledby="wpr-edit-title">
         <div class="wpr-edit-header"><h3 id="wpr-edit-title">✏️ 編輯工作進度回報</h3><button type="button" class="wpr-edit-close" data-wpr-edit-close aria-label="關閉">✕</button></div>
@@ -6392,6 +6501,8 @@ async function wprDeleteReport(id) {
 			return targetId === "wpr-detail-" + id || targetId === "wpr-selected-report-detail-" + id;
 		});
 		toast("工作進度已刪除", "success");
+		wprClearSavedSelection(id);
+		wprForgetReport(id);
 		wprLoadHistory(1);
 		wprLoadDay();
 		wprLoadKpi();
@@ -6827,7 +6938,7 @@ function wprRequestDraftReset(action, restoreDate) {
 * @returns {void} Function result.
 */
 function wprOpenUnsavedConfirmation(request) {
-	if (workProgressState.wprPendingSubmit) return;
+	if (workProgressState.wprPendingSubmit || workProgressState.wprSubmitting) return;
 	wprLeaveRequest = request;
 	var old = document.getElementById("wpr-unsaved-overlay");
 	if (old) old.remove();
@@ -6836,6 +6947,8 @@ function wprOpenUnsavedConfirmation(request) {
 	overlay.id = "wpr-unsaved-overlay";
 	overlay.innerHTML = "<div class=\"wpr-unsaved-dialog\" role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"wpr-unsaved-title\"><h3 id=\"wpr-unsaved-title\">尚未儲存工作進度</h3><p>目前輸入內容與待上傳照片尚未儲存。<br>離開後這些內容將會遺失。</p><div class=\"wpr-unsaved-actions\"><button type=\"button\" class=\"btn btn--secondary btn--md\" data-action=\"wpr-leave-cancel\">繼續編輯</button><button type=\"button\" class=\"btn btn--danger btn--md\" data-action=\"wpr-leave-discard\">放棄並離開</button></div></div>";
 	document.body.appendChild(overlay);
+	var firstButton = overlay.querySelector("button");
+	if (firstButton) firstButton.focus();
 }
 /**
 * Close the unsaved-draft confirmation and keep the form intact.
@@ -6865,6 +6978,8 @@ function wprResetCreateDraft() {
 		wprUpdateNoteCount();
 	}
 	if (uploader) uploader.value = workProgressState.wprInitialUploaderName;
+	workProgressState.wprSelectGuard.invalidate();
+	wprClearSelectedPhotoManage();
 	workProgressState.wprCurrentReport = null;
 	var area = document.getElementById("wpr-selected-area");
 	if (area) {
@@ -6873,12 +6988,14 @@ function wprResetCreateDraft() {
 	}
 	var save = document.getElementById("wpr-save");
 	if (save) save.disabled = true;
+	wprRenderJobs();
 }
 /**
 * Discard the draft, release URLs, and continue the requested action.
 * @returns {void} Function result.
 */
 function wprDiscardAndLeave() {
+	if (workProgressState.wprSubmitting) return;
 	var request = wprLeaveRequest;
 	wprCloseLeaveConfirmation();
 	wprCloseSubmitConfirmation();
@@ -7137,9 +7254,12 @@ function wprCloseConditionExport() {
 var page_exports$4 = /* @__PURE__ */ __exportAll({
 	renderWorkProgress: () => renderWorkProgress,
 	wprCanCreate: () => wprCanCreate,
+	wprCloseCreate: () => wprCloseCreate,
 	wprExport: () => wprExport,
 	wprHandleDateChange: () => wprHandleDateChange,
+	wprHideCreate: () => wprHideCreate,
 	wprHistoryToggled: () => wprHistoryToggled,
+	wprOpenCreate: () => wprOpenCreate,
 	wprRenderCreate: () => wprRenderCreate,
 	wprSelectJob: () => wprSelectJob
 });
@@ -7165,57 +7285,65 @@ async function renderWorkProgress() {
 	el.innerHTML = `
     <div class="wpr-wrap">
       <section class="wpr-page-header">
-        <div><div class="wpr-eyebrow">📸 現場紀錄</div><h1>每日工作進度回報</h1><p>記錄每日工作進度、備註及施工現場照片。</p></div>
+        <h1>每日工作進度回報</h1>
         <div class="wpr-header-actions">
           <div class="wpr-export-row">
             <input type="date" id="wpr-export-date" value="${esc(wprIsoDate())}" aria-label="匯出日期">
             <button class="btn btn--secondary btn--md" type="button" data-action="wpr-export">匯出 Excel</button>
-            <button class="btn btn--secondary btn--md wpr-history-jump" type="button" data-action="wpr-scroll-history">查看歷史 ↓</button>
           </div>
         </div>
       </section>
-      <div class="wpr-layout">
-        <section class="wpr-card wpr-create-card" id="wpr-create"></section>
-        <aside class="wpr-side">
-          <div class="wpr-info">
-            <h3>💡 使用流程</h3>
-            <ul>
-              <li><span class="wpr-badge">1</span>選擇工作日期，載入當日行事曆工作</li>
-              <li><span class="wpr-badge">2</span>選擇一筆工作，確認工作摘要與行事曆備註</li>
-              <li><span class="wpr-badge">3</span>填寫進度備註，拍照或從相簿加入施工照片</li>
-              <li><span class="wpr-badge">4</span>儲存回報，之後可在歷史區查看、編輯或管理照片</li>
-            </ul>
-            <div class="wpr-info-badges">
-              <span class="wpr-badge">📅 工作來源：行事曆</span>
-              <span class="wpr-badge">📸 施工照片可選填</span>
-              <span class="wpr-badge">🔒 依權限管理本人或全部資料</span>
-            </div>
+      <div class="wpr-create-row" id="wpr-create-row"></div>
+      <div class="wpr-summary">
+        <div class="wpr-info">
+          <h3>💡 使用流程</h3>
+          <ul>
+            <li><span class="wpr-badge">1</span>按「＋ 建立工作進度」，選擇工作日期，載入當日行事曆工作</li>
+            <li><span class="wpr-badge">2</span>選擇一筆工作，確認工作摘要與行事曆備註</li>
+            <li><span class="wpr-badge">3</span>填寫進度備註，拍照或從相簿加入施工照片</li>
+            <li><span class="wpr-badge">4</span>儲存回報，之後可在歷史區查看、編輯或管理照片</li>
+          </ul>
+          <div class="wpr-info-badges">
+            <span class="wpr-badge">📅 工作來源：行事曆</span>
+            <span class="wpr-badge">📸 施工照片可選填</span>
+            <span class="wpr-badge">🔒 依權限管理本人或全部資料</span>
           </div>
-          <div class="wpr-card wpr-kpi-card">
-            <div class="wpr-section-heading"><div><h2>📊 本月概況</h2><p>依目前存在的行事曆工作計算。</p></div></div>
-            <div class="wpr-kpi-grid" id="wpr-kpi"></div>
-            <div class="wpr-hint">待回報 = 本月仍沒有工作進度回報的行事曆工作。</div>
-          </div>
-        </aside>
-        <section class="wpr-card wpr-history-card" id="wpr-history">
-          <div class="wpr-section-heading">
-            <div><h2>歷史工作進度</h2><p>可查單日／週／本月／全部，並搜尋客戶、服務、地址、備註或回報人。</p></div>
-          </div>
+        </div>
+        <div class="wpr-card wpr-kpi-card">
+          <div class="wpr-section-heading"><div><h2>📊 本月概況</h2><p>依目前存在的行事曆工作計算。</p></div></div>
+          <div class="wpr-kpi-grid" id="wpr-kpi"></div>
+          <div class="wpr-hint">待回報 = 本月仍沒有工作進度回報的行事曆工作。</div>
+        </div>
+      </div>
+      <section class="wpr-card wpr-history-card" id="wpr-history">
+        <div class="wpr-section-heading">
+          <div><h2>歷史工作進度</h2></div>
+        </div>
+        <div class="wpr-history-filters">
+          <div class="wpr-filter-field wpr-filter-field--search"><label for="wpr-query">關鍵字（客戶／服務／地址／備註／回報人）</label><input type="search" id="wpr-query" placeholder="例：王先生、安裝、配管" aria-label="搜尋工作進度" data-action="wpr-query"></div>
+          <div class="wpr-filter-actions"><button type="button" class="btn btn--primary btn--md" data-action="wpr-search">搜尋</button><button type="button" class="btn btn--secondary btn--md" data-action="wpr-reset-filter">清除</button><button type="button" class="btn btn--secondary btn--md wpr-export-condition" data-action="wpr-export-condition">匯出 Excel</button></div>
+        </div>
+        <details class="wpr-custom-range">
+          <summary>自訂日期範圍</summary>
           <div class="wpr-history-filters">
             <div class="wpr-filter-field"><label for="wpr-from">起始日</label><input type="date" id="wpr-from" aria-label="起始日期"></div>
             <div class="wpr-filter-field"><label for="wpr-to">迄止日</label><input type="date" id="wpr-to" aria-label="迄止日期"></div>
-            <div class="wpr-filter-field wpr-filter-field--search"><label for="wpr-query">關鍵字（客戶／服務／地址／備註／回報人）</label><input type="search" id="wpr-query" placeholder="例：王先生、安裝、配管" aria-label="搜尋工作進度" data-action="wpr-query"></div>
-            <div class="wpr-filter-actions"><button type="button" class="btn btn--primary btn--md" data-action="wpr-search">搜尋</button><button type="button" class="btn btn--secondary btn--md" data-action="wpr-reset-filter">清除</button><button type="button" class="btn btn--secondary btn--md wpr-export-condition" data-action="wpr-export-condition">匯出 Excel</button></div>
           </div>
-          <div class="wpr-quick-filters">
-            <button type="button" class="chip wpr-chip" data-role="wpr-range" data-range="today" data-action="wpr-range">今天</button>
-            <button type="button" class="chip wpr-chip" data-role="wpr-range" data-range="week" data-action="wpr-range">本週</button>
-            <button type="button" class="chip wpr-chip is-active" data-role="wpr-range" data-range="month" data-action="wpr-range">本月</button>
-            <button type="button" class="chip wpr-chip" data-role="wpr-range" data-range="all" data-action="wpr-range">全部</button>
-            <span class="wpr-result-count"><span id="wpr-result-count">0 筆</span></span>
-          </div>
-          <div id="wpr-history-list"></div>
-        </section>
+        </details>
+        <div class="wpr-quick-filters">
+          <button type="button" class="chip wpr-chip" data-role="wpr-range" data-range="today" data-action="wpr-range">今天</button>
+          <button type="button" class="chip wpr-chip" data-role="wpr-range" data-range="week" data-action="wpr-range">本週</button>
+          <button type="button" class="chip wpr-chip is-active" data-role="wpr-range" data-range="month" data-action="wpr-range">本月</button>
+          <button type="button" class="chip wpr-chip" data-role="wpr-range" data-range="all" data-action="wpr-range">全部</button>
+          <span class="wpr-result-count"><span id="wpr-result-count">0 筆</span></span>
+        </div>
+        <div id="wpr-history-list"></div>
+      </section>
+    </div>
+    <div class="wpr-create-overlay" id="wpr-create-overlay" hidden>
+      <div class="wpr-create-modal" id="wpr-create-modal" role="dialog" aria-modal="true" aria-labelledby="wpr-create-title" tabindex="-1">
+        <div class="wpr-create-modal-head"><div><h2 id="wpr-create-title">建立工作進度</h2><p>選擇行事曆工作後填寫現場回報。</p></div><button type="button" class="btn btn--secondary btn--sm btn--icon wpr-create-close" data-action="wpr-create-close" aria-label="關閉">✕</button></div>
+        <div class="wpr-create-body" id="wpr-create"></div>
       </div>
     </div>`;
 	wprSetHistoryMonth();
@@ -7239,21 +7367,27 @@ function wprCanCreate() {
 */
 function wprRenderCreate() {
 	var create = document.getElementById("wpr-create");
-	if (!create) return;
+	var row = document.getElementById("wpr-create-row");
+	if (!create || !row) return;
 	if (!wprCanCreate()) {
-		create.innerHTML = `
+		row.innerHTML = `
       <div class="wpr-readonly-permission">
         <div class="wpr-readonly-permission-icon">🔒</div>
         <h2>目前只有檢視權限</h2>
         <p>你可以查看歷史工作進度與照片，但沒有新增工作進度回報的權限。</p>
       </div>`;
+		create.innerHTML = "";
 		return;
 	}
+	row.innerHTML = "<button type=\"button\" class=\"btn btn--primary btn--md wpr-create-open\" data-action=\"wpr-create-open\">＋ 建立工作進度</button>";
 	create.innerHTML = `
-    <div class="wpr-section-heading"><div><h2>建立工作進度</h2><p>選擇行事曆工作後填寫現場回報。</p></div></div>
+    <div class="wpr-create-pick">
     <div class="wpr-field"><label for="wpr-date">工作日期<b>*</b></label><input type="date" id="wpr-date" value="${esc(wprIsoDate())}" data-action="wpr-date-change"></div>
-    <div class="wpr-field"><label>選擇工作內容<b>*</b></label><div id="wpr-job-list" class="wpr-job-list"></div></div>
+    <div class="wpr-field"><label>選擇工作內容<b>*</b></label>
+      <label class="wpr-only-todo"><input type="checkbox" id="wpr-only-todo" data-action="wpr-only-todo"><span id="wpr-only-todo-text">只看尚未回報</span></label>
+      <div id="wpr-job-list" class="wpr-job-list"></div></div>
     <div id="wpr-selected-area" hidden></div>
+    </div>
     <section class="wpr-create-progress-section" aria-labelledby="wpr-create-progress-title">
       <h3 id="wpr-create-progress-title">工作進度資料</h3>
       <div class="wpr-field"><label for="wpr-uploader">回報人顯示名稱<b>*</b></label><input id="wpr-uploader" type="text" maxlength="50"><div class="wpr-create-creator" id="wpr-create-creator"></div><div class="wpr-hint">修改回報人顯示名稱不會變更原始建立帳號與 ownership（權限）。</div></div>
@@ -7270,6 +7404,9 @@ function wprRenderCreate() {
       </div>
     </section>
     <button id="wpr-save" type="button" class="btn btn--primary btn--md wpr-save-button" disabled data-action="wpr-submit">儲存工作進度回報</button>`;
+	wprResetDayData();
+	var onlyTodo = document.getElementById("wpr-only-todo");
+	if (onlyTodo) onlyTodo.checked = workProgressState.wprOnlyTodo;
 	var uploaderInput = document.getElementById("wpr-uploader");
 	var creatorIdentity = document.getElementById("wpr-create-creator");
 	var currentUserName = wprCurrentUserName();
@@ -7283,6 +7420,68 @@ function wprRenderCreate() {
 	wprUpdateNoteCount();
 	wprRenderPendingPhotos();
 }
+var wprCreateEscapeInstalled = false;
+/**
+* Let Esc close the create dialog, unless a confirmation, gallery or edit dialog sits on top of it.
+* Registered in the capture phase so it sees those overlays before their own Esc handlers remove them.
+* @param {KeyboardEvent} event - Keydown event.
+* @returns {void} Function result.
+*/
+function wprCreateEscape(event) {
+	if (event.key !== "Escape") return;
+	var overlay = document.getElementById("wpr-create-overlay");
+	if (!overlay || overlay.hidden) return;
+	if ([
+		"wpr-confirm-overlay",
+		"wpr-unsaved-overlay",
+		"wpr-pending-gallery-overlay",
+		"wpr-gallery-overlay",
+		"wpr-edit-overlay",
+		"wpr-export-overlay"
+	].some(function(id) {
+		return document.getElementById(id);
+	})) return;
+	wprCloseCreate();
+}
+/**
+* Show the create-progress dialog.
+* @returns {void} Function result.
+*/
+function wprOpenCreate() {
+	var overlay = document.getElementById("wpr-create-overlay");
+	if (!overlay || !wprCanCreate()) return;
+	wprClearSavedSelection();
+	overlay.hidden = false;
+	if (!wprCreateEscapeInstalled) {
+		document.addEventListener("keydown", wprCreateEscape, true);
+		wprCreateEscapeInstalled = true;
+	}
+	var modal = document.getElementById("wpr-create-modal");
+	if (modal) modal.focus();
+}
+/**
+* Hide the create dialog without touching the draft.
+* @returns {void} Function result.
+*/
+function wprHideCreate() {
+	var overlay = document.getElementById("wpr-create-overlay");
+	if (overlay) overlay.hidden = true;
+	workProgressState.wprSelectGuard.invalidate();
+	var opener = document.querySelector("[data-action=\"wpr-create-open\"]");
+	if (opener) opener.focus();
+}
+/**
+* Close the create dialog, asking before an unsaved draft is discarded.
+* @returns {void} Function result.
+*/
+function wprCloseCreate() {
+	if (workProgressState.wprSubmitting) return;
+	if (wprHasUnsavedChanges()) {
+		wprRequestDraftReset(wprHideCreate);
+		return;
+	}
+	wprHideCreate();
+}
 /**
 * Render the appointment-owned fields as a read-only create summary.
 * @param {Object} job - Selected calendar appointment.
@@ -7290,7 +7489,7 @@ function wprRenderCreate() {
 * @returns {string} Escaped read-only calendar markup.
 */
 function wprCalendarReadonlyHtml(job, dateValue) {
-	return "<section class=\"wpr-create-calendar-section\" aria-labelledby=\"wpr-create-calendar-title\"><h3 id=\"wpr-create-calendar-title\">行事曆資料</h3><div class=\"wpr-create-calendar-grid\"><div><span>工作日期</span><strong>" + esc(dateValue || "—") + "</strong></div><div><span>時間</span><strong>" + wprTimeText(job) + "</strong></div><div><span>客戶 / 案場</span><strong>" + esc(job.client_name || "—") + "</strong></div><div><span>地址</span><strong>" + esc(job.address || "—") + "</strong></div><div><span>指定服務</span><strong>" + esc(job.service_name || "未指定服務") + "</strong></div></div>" + wprOptionalNoteHtml("行事曆備註", job.note) + "<p class=\"wpr-create-source-hint\">以上內容來源自行事曆，如需修改請至行事曆調整。</p></section>";
+	return "<details class=\"wpr-create-calendar-section\"><summary id=\"wpr-create-calendar-title\">查看行事曆資料</summary><div class=\"wpr-create-calendar-grid\"><div><span>工作日期</span><strong>" + esc(dateValue || "—") + "</strong></div><div><span>時間</span><strong>" + wprTimeText(job) + "</strong></div><div><span>客戶 / 案場</span><strong>" + esc(job.client_name || "—") + "</strong></div><div><span>地址</span><strong>" + esc(job.address || "—") + "</strong></div><div><span>指定服務</span><strong>" + esc(job.service_name || "未指定服務") + "</strong></div></div>" + wprOptionalNoteHtml("行事曆備註", job.note) + "<p class=\"wpr-create-source-hint\">以上內容來源自行事曆，如需修改請至行事曆調整。</p></details>";
 }
 /**
 * Select an appointment and render its snapshot or existing report summary.
@@ -7379,11 +7578,13 @@ function wprHandleDateChange() {
 		wprRequestDraftReset(function() {
 			if (dateInput) dateInput.value = nextDate;
 			workProgressState.wprCurrentDateValue = nextDate;
+			wprResetDayData();
 			wprLoadDay();
 		}, previousDate);
 		return;
 	}
 	workProgressState.wprCurrentDateValue = nextDate;
+	wprResetDayData();
 	wprLoadDay();
 }
 //#endregion
@@ -7436,6 +7637,12 @@ async function wprConfirmSubmit() {
 	var snapshot = workProgressState.wprPendingSubmit;
 	var button = document.querySelector("[data-wpr-confirm-submit]");
 	if (!snapshot || !button) return;
+	workProgressState.wprSubmitting = true;
+	var overlay = document.getElementById("wpr-confirm-overlay");
+	var cancels = overlay ? overlay.querySelectorAll("[data-wpr-confirm-cancel]") : [];
+	cancels.forEach(function(item) {
+		item.disabled = true;
+	});
 	button.disabled = true;
 	button.textContent = "儲存中…";
 	var form = new FormData();
@@ -7449,10 +7656,12 @@ async function wprConfirmSubmit() {
 		await wprUploadWithProgress("/api/work-progress", form, function(phase, percent) {
 			button.textContent = wprUploadProgressText(phase, percent);
 		});
+		workProgressState.wprSubmitting = false;
 		wprCloseSubmitConfirmation();
 		wprClearPendingFiles();
 		workProgressState.wprCurrentReport = null;
 		wprRenderCreate();
+		wprHideCreate();
 		await Promise.all([
 			wprLoadDay(),
 			wprLoadHistory(1),
@@ -7460,6 +7669,10 @@ async function wprConfirmSubmit() {
 		]);
 		toast("工作進度已儲存", "success");
 	} catch (error) {
+		workProgressState.wprSubmitting = false;
+		cancels.forEach(function(item) {
+			item.disabled = false;
+		});
 		button.disabled = false;
 		button.textContent = "確認儲存";
 		toast(error.message, "error");
@@ -7474,6 +7687,7 @@ async function wprSubmit() {
 		toast("沒有新增工作進度回報的權限", "error");
 		return;
 	}
+	if (workProgressState.wprSubmitting || document.getElementById("wpr-unsaved-overlay")) return;
 	if (workProgressState.wprPendingSubmit || !workProgressState.wprCurrentReport || !workProgressState.wprCurrentReport.appointment_id || workProgressState.wprReportsByAppointment[workProgressState.wprCurrentReport.appointment_id]) return;
 	var uploader = document.getElementById("wpr-uploader");
 	var uploaderName = uploader ? uploader.value.trim() : "";
@@ -7488,6 +7702,13 @@ async function wprSubmit() {
 	}
 	if (note && note.value.length > 1e3) {
 		toast("工作進度最多 1000 字", "error");
+		return;
+	}
+	var current = workProgressState.wprCurrentReport;
+	if (!workProgressState.wprAppointments.some(function(job) {
+		return job.id === current.appointment_id;
+	})) {
+		toast("工作清單已更新，請重新選擇工作", "error");
 		return;
 	}
 	var snapshot = wprBuildSubmitSnapshot();
@@ -7510,8 +7731,15 @@ var clickInput = function(inputId) {
 	if (input) input.click();
 };
 var delegate$4 = createActionDelegate("wpr-", {
-	"wpr-scroll-history": { click: function() {
-		document.getElementById("wpr-history").scrollIntoView({ behavior: "smooth" });
+	"wpr-create-open": { click: function() {
+		wprOpenCreate();
+	} },
+	"wpr-create-close": { click: function() {
+		wprCloseCreate();
+	} },
+	"wpr-only-todo": { change: function(el) {
+		workProgressState.wprOnlyTodo = el.checked;
+		wprRenderJobs();
 	} },
 	"wpr-export": { click: function() {
 		wprExport();

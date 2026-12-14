@@ -36,7 +36,7 @@ const FILES = [
 
 // 只操作 DOM / 瀏覽器 API、不呼叫 import 函式的 action（或 'action:事件類型'）
 const DOM_ONLY = new Set([
-  'ui-goto', 'settings-unit-group-toggle', 'pc-noop', 'pc-type-overlay-close', 'pc-collapse-toggle', 'wpr-scroll-history',
+  'ui-goto', 'settings-unit-group-toggle', 'pc-noop', 'pc-type-overlay-close', 'pc-collapse-toggle',
   'wpr-pick-album', 'wpr-pick-camera',
   'core-unit-confirm', 'core-unit-cancel',   // 呼叫開啟快速新增列時登記的閉包（property_handler_migration_runtime 驗證）
   'photo-lightbox-close', 'upl-preview-download',   // 只移除 overlay / 開新分頁

@@ -10,7 +10,9 @@ import { wprCloseLeaveConfirmation, wprDiscardAndLeave, wprUpdateNoteCount } fro
 import { wprCloseGallery, wprClosePendingGallery, wprGalleryMove, wprOpenGallery, wprOpenPendingGallery, wprPendingGalleryMove } from './gallery.js';
 import { wprLoadHistory, wprQuickRange, wprResetFilter } from './history.js';
 import { wprCloseConditionExport, wprConfirmConditionExport, wprExportPreviewPage, wprExportSingle, wprOpenConditionExport } from './export.js';
-import { wprExport, wprHandleDateChange, wprHistoryToggled, wprSelectJob } from './page.js';
+import { wprCloseCreate, wprExport, wprHandleDateChange, wprHistoryToggled, wprOpenCreate, wprSelectJob } from './page.js';
+import { wprRenderJobs } from './day.js';
+import { workProgressState } from './state.js';
 import { wprAddPendingFiles, wprRemovePending } from './pending-photos.js';
 import { wprSubmit } from './upload.js';
 
@@ -19,7 +21,9 @@ const index = function(el) { return Number(el.dataset.index); };
 const clickInput = function(inputId) { const input = document.getElementById(inputId); if (input) input.click(); };
 
 const WPR_ACTIONS = {
-  'wpr-scroll-history': { click: function() { document.getElementById('wpr-history').scrollIntoView({ behavior: 'smooth' }); } },
+  'wpr-create-open': { click: function() { wprOpenCreate(); } },
+  'wpr-create-close': { click: function() { wprCloseCreate(); } },
+  'wpr-only-todo': { change: function(el) { workProgressState.wprOnlyTodo = el.checked; wprRenderJobs(); } },
   'wpr-export': { click: function() { wprExport(); } },
   'wpr-query': { keydown: function(el, event) { if (event.key === 'Enter') wprLoadHistory(1); } },
   'wpr-search': { click: function() { wprLoadHistory(1); } },
