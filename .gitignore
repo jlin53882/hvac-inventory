@@ -41,3 +41,7 @@ tests/visual/_diff/
 
 # 前端建置工具（npm ci 安裝；static/dist 建置結果要提交）
 node_modules/
+
+# codex CLI 產生的附件暫存資料夾（客廳電腦主工作區會出現）
+.codex-attachments/
+.codex-remote-attachments/
