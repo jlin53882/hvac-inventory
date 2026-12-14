@@ -8,7 +8,7 @@ import { wprClearPendingFiles, wprBindDropZone, wprRenderPendingPhotos } from '.
 import { wprCurrentUserName, wprIsoDate, wprTimeText, wprOptionalNoteHtml } from './format.js';
 import { wprLoadHistory, wprLoadKpi, wprSetHistoryMonth } from './history.js';
 import { wprHasUnsavedChanges, wprInstallBeforeUnload, wprRequestDraftReset, wprUpdateNoteCount } from './draft.js';
-import { wprLoadDay, wprRenderJobs, wprResetDayData } from './day.js';
+import { wprClearSavedSelection, wprLoadDay, wprRenderJobs, wprResetDayData } from './day.js';
 
 
 /**
@@ -163,7 +163,8 @@ export function wprRenderCreate() {
 var wprCreateEscapeInstalled = false;
 
 /**
- * Let Esc close the create dialog, unless a confirmation or gallery sits on top of it.
+ * Let Esc close the create dialog, unless a confirmation, gallery or edit dialog sits on top of it.
+ * Registered in the capture phase so it sees those overlays before their own Esc handlers remove them.
  * @param {KeyboardEvent} event - Keydown event.
  * @returns {void} Function result.
  */
@@ -171,7 +172,7 @@ function wprCreateEscape(event) {
   if (event.key !== 'Escape') return;
   var overlay = document.getElementById('wpr-create-overlay');
   if (!overlay || overlay.hidden) return;
-  if (['wpr-confirm-overlay', 'wpr-unsaved-overlay', 'wpr-pending-gallery-overlay'].some(function(id) { return document.getElementById(id); })) return;
+  if (['wpr-confirm-overlay', 'wpr-unsaved-overlay', 'wpr-pending-gallery-overlay', 'wpr-gallery-overlay', 'wpr-edit-overlay', 'wpr-export-overlay'].some(function(id) { return document.getElementById(id); })) return;
   wprCloseCreate();
 }
 
@@ -182,8 +183,9 @@ function wprCreateEscape(event) {
 export function wprOpenCreate() {
   var overlay = document.getElementById('wpr-create-overlay');
   if (!overlay || !wprCanCreate()) return;
+  wprClearSavedSelection();
   overlay.hidden = false;
-  if (!wprCreateEscapeInstalled) { document.addEventListener('keydown', wprCreateEscape); wprCreateEscapeInstalled = true; }
+  if (!wprCreateEscapeInstalled) { document.addEventListener('keydown', wprCreateEscape, true); wprCreateEscapeInstalled = true; }
   var modal = document.getElementById('wpr-create-modal');
   if (modal) modal.focus();
 }

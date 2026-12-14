@@ -86,6 +86,7 @@ async function wprConfirmSubmit() {
  */
 export async function wprSubmit() {
   if (!wprCanCreate()) { toast('沒有新增工作進度回報的權限', 'error'); return; }
+  if (workProgressState.wprSubmitting || document.getElementById('wpr-unsaved-overlay')) return;
   if (workProgressState.wprPendingSubmit || !workProgressState.wprCurrentReport || !workProgressState.wprCurrentReport.appointment_id || workProgressState.wprReportsByAppointment[workProgressState.wprCurrentReport.appointment_id]) return;
   var uploader = document.getElementById('wpr-uploader');
   var uploaderName = uploader ? uploader.value.trim() : '';

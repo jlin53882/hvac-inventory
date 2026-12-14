@@ -20,6 +20,7 @@ export async function wprLoadDay() {
     if (!workProgressState.wprDayGuard.isCurrent(token)) return;
     var reports = await apiFetch('/api/work-progress?from_date=' + encodeURIComponent(dateValue) + '&to_date=' + encodeURIComponent(dateValue) + '&page_size=100');
     if (!workProgressState.wprDayGuard.isCurrent(token)) return;
+    workProgressState.wprDayLoading = false;
     workProgressState.wprAppointments = jobs || [];
     workProgressState.wprCurrentDateValue = dateValue;
     workProgressState.wprReportsByAppointment = {};
@@ -28,6 +29,7 @@ export async function wprLoadDay() {
   } catch (error) {
     if (!workProgressState.wprDayGuard.isCurrent(token)) return;
     workProgressState.wprAppointments = [];
+    workProgressState.wprDayLoading = false;
     workProgressState.wprDayError = error.message || '未知錯誤';
     wprRenderJobs();
   }
@@ -42,6 +44,7 @@ export function wprResetDayData() {
   workProgressState.wprReportsByAppointment = {};
   workProgressState.wprCurrentReport = null;
   workProgressState.wprDayError = '';
+  workProgressState.wprDayLoading = true;
   var area = document.getElementById('wpr-selected-area');
   if (area) { area.hidden = true; area.innerHTML = ''; }
   var save = document.getElementById('wpr-save');
@@ -52,6 +55,21 @@ export function wprResetDayData() {
   if (label) label.textContent = '只看尚未回報';
 }
 /**
+ * Clear a selected job that already has a saved report (it is not a draft), keeping real drafts untouched.
+ * @returns {void} Function result.
+ */
+export function wprClearSavedSelection() {
+  var current = workProgressState.wprCurrentReport;
+  if (!current || !workProgressState.wprReportsByAppointment[current.appointment_id]) return;
+  workProgressState.wprSelectGuard.invalidate();
+  workProgressState.wprCurrentReport = null;
+  var area = document.getElementById('wpr-selected-area');
+  if (area) { area.hidden = true; area.innerHTML = ''; }
+  var save = document.getElementById('wpr-save');
+  if (save) save.disabled = true;
+  wprRenderJobs();
+}
+/**
  * Render appointment cards with their reported status.
  * @returns {void} Function result.
  */
@@ -59,6 +77,7 @@ export function wprRenderJobs() {
   var list = document.getElementById('wpr-job-list');
   if (!list) return;
   var label = document.getElementById('wpr-only-todo-text');
+  if (workProgressState.wprDayLoading) { if (label) label.textContent = '只看尚未回報'; list.innerHTML = '<div class="wpr-empty">載入當日工作中…</div>'; return; }
   if (workProgressState.wprDayError) { if (label) label.textContent = '只看尚未回報'; list.innerHTML = '<div class="wpr-empty">⚠️ 無法載入當日工作：' + esc(workProgressState.wprDayError) + '</div>'; return; }
   if (!workProgressState.wprAppointments.length) { if (label) label.textContent = '只看尚未回報（0）'; list.innerHTML = '<div class="wpr-empty">📅 此日期尚無工作安排<br><a href="/">前往行事曆</a></div>'; return; }
   var todoCount = workProgressState.wprAppointments.filter(function(job) { return !workProgressState.wprReportsByAppointment[job.id]; }).length;

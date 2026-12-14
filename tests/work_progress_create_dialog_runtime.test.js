@@ -9,6 +9,7 @@ const { installApiClient, loadWorkProgress } = require('./support/frontend-runti
 function createHarness() {
   const elements = new Map();
   const toasts = [];
+  const listeners = [];
   const add = (id, props) => { elements.set(id, Object.assign({ id, innerHTML: '', textContent: '', value: '', hidden: false, disabled: false }, props)); };
   ['wpr-job-list', 'wpr-selected-area', 'wpr-save', 'wpr-only-todo-text', 'wpr-note', 'wpr-uploader', 'wpr-note-count'].forEach((id) => add(id));
   add('wpr-date', { value: '2026-12-14' });
@@ -20,7 +21,7 @@ function createHarness() {
     getElementById(id) { return elements.get(id) || null; },
     querySelector() { return null; },
     querySelectorAll() { return []; },
-    addEventListener() {},
+    addEventListener(type, fn, capture) { listeners.push({ type, fn, capture: !!capture }); },
   };
   const sandbox = {
     document, window: { confirm: () => true, addEventListener() {} }, appState: { currentTab: 'work-progress' },
@@ -29,7 +30,7 @@ function createHarness() {
   };
   installApiClient(vm.createContext(sandbox));
   loadWorkProgress(sandbox);
-  return { sandbox, elements, toasts, state: sandbox.workProgressState };
+  return { sandbox, elements, toasts, listeners, state: sandbox.workProgressState };
 }
 
 function seedPreviousDay(h) {
@@ -105,7 +106,64 @@ function testDayLoadErrorIsNotShownAsEmptyDay() {
   assert.ok(h.elements.get('wpr-only-todo-text').textContent.includes('（0）'), '沒有工作的日期要更新待回報數');
 }
 
+function pressEscape(h) {
+  h.listeners.filter((l) => l.type === 'keydown').forEach((l) => l.fn({ key: 'Escape' }));
+}
+
+function testEscapeClosesOnlyTopmostLayer() {
+  const h = createHarness();
+  h.sandbox.wprOpenCreate();
+  assert.ok(h.listeners.some((l) => l.type === 'keydown' && l.capture), 'Esc 監聽必須走 capture，才看得到尚未被移除的上層視窗');
+  ['wpr-gallery-overlay', 'wpr-edit-overlay', 'wpr-unsaved-overlay', 'wpr-export-overlay'].forEach((id) => {
+    h.elements.get('wpr-create-overlay').hidden = false;
+    h.elements.set(id, { id });
+    pressEscape(h);
+    assert.strictEqual(h.elements.get('wpr-create-overlay').hidden, false, id + ' 開著時 Esc 不可關掉建立彈窗');
+    h.elements.delete(id);
+  });
+  pressEscape(h);
+  assert.strictEqual(h.elements.get('wpr-create-overlay').hidden, true);
+}
+
+function testKeyboardCannotBypassUploadLock() {
+  const h = createHarness();
+  seedPreviousDay(h);
+  h.state.wprReportsByAppointment = {};
+  h.elements.get('wpr-uploader').value = '測試';
+  h.state.wprSubmitting = true;
+  h.sandbox.wprDiscardAndLeave();
+  assert.notStrictEqual(h.state.wprCurrentReport, null, '上傳中不可放棄草稿');
+  h.state.wprSubmitting = false;
+  h.elements.set('wpr-unsaved-overlay', { id: 'wpr-unsaved-overlay' });
+  h.sandbox.wprSubmit();
+  assert.strictEqual(h.state.wprPendingSubmit, null, '放棄確認窗開著時不可再開儲存確認');
+}
+
+function testReopeningDropsSavedSelectionButKeepsDraft() {
+  const h = createHarness();
+  seedPreviousDay(h); // 目前選的工作已有回報
+  h.sandbox.wprOpenCreate();
+  assert.strictEqual(h.state.wprCurrentReport, null);
+  const draft = createHarness();
+  seedPreviousDay(draft);
+  draft.state.wprReportsByAppointment = {};
+  draft.sandbox.wprOpenCreate();
+  assert.notStrictEqual(draft.state.wprCurrentReport, null, '真正的草稿選取不可被清掉');
+}
+
+function testLoadingStateIsNotShownAsEmptyDay() {
+  const h = createHarness();
+  h.sandbox.wprResetDayData();
+  h.sandbox.wprRenderJobs();
+  assert.ok(h.elements.get('wpr-job-list').innerHTML.includes('載入當日工作中'));
+  assert.ok(!h.elements.get('wpr-job-list').innerHTML.includes('尚無工作安排'));
+}
+
 Promise.resolve()
+  .then(testEscapeClosesOnlyTopmostLayer)
+  .then(testKeyboardCannotBypassUploadLock)
+  .then(testReopeningDropsSavedSelectionButKeepsDraft)
+  .then(testLoadingStateIsNotShownAsEmptyDay)
   .then(testResetDayDataDropsStaleJobsAndSelection)
   .then(testSubmitRejectsJobFromAnotherDay)
   .then(testCreateDialogCannotCloseWhileUploading)

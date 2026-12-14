@@ -214,6 +214,7 @@ export async function wprEditReport(id, targetId) {
     var report = await apiFetch('/api/work-progress/' + id);
     var overlay = document.createElement('div');
     overlay.className = 'wpr-edit-overlay';
+    overlay.id = 'wpr-edit-overlay';
     overlay.innerHTML = `
       <div class="wpr-edit-dialog" role="dialog" aria-modal="true" aria-labelledby="wpr-edit-title">
         <div class="wpr-edit-header"><h3 id="wpr-edit-title">✏️ 編輯工作進度回報</h3><button type="button" class="wpr-edit-close" data-wpr-edit-close aria-label="關閉">✕</button></div>
