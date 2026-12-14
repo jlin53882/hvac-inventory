@@ -133,7 +133,7 @@ This project is indexed by GitNexus as **hvac-inventory** (2218 symbols, 5489 re
   )
   ```
 
-  兩邊 CR 數量應一致（只有刻意轉換換行的 PR 例外）。新增／刪除的檔另外看；出現大量假異動先修正再推。
+  兩邊 CR 數量的差異應與實際增刪的 CRLF 行數相符。純 LF 檔案應維持 CR=0；既有 CRLF／混用檔案要確認沒有非預期的換行轉換。新增／刪除的檔另外檢查；出現大量假異動先修正再推。
 - 用腳本改檔時以 `open(p, newline='')` 讀寫，保留原換行，新增的行也要沿用該檔原本的換行（Python 預設會把 CRLF 轉成 LF，曾造成 #50 兩個檔 8,000 多行假異動）。
 - repo 內有一批歷史上就是 CRLF／混用的檔案（如 `tests/test_gcal_sync.py`、`static/css/4-pages/calendar.css`），`.gitattributes` 已用 `-text` 逐檔保持現狀（根目錄檔案用 `/` 開頭限定）；其餘文字檔為 LF。要把某檔轉成 LF，請獨立 PR，並同步：從 `.gitattributes` 清單移除、從 `tests/test_review_guards.py` 的 `CRLF_BASELINE` 移除。
 - 動到 `.gitattributes` 後驗證：在已 commit、乾淨的獨立 worktree 內執行 `git diff --quiet && git diff --cached --quiet && git add --renormalize . && git diff --cached --exit-code HEAD --`，必須通過（沒有任何異動）。
