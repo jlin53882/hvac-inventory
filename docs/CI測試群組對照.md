@@ -58,6 +58,7 @@
 | `test_v101.py` | `regression` | `full-only` | v1.0.1 regression |
 | `test_vehicle_inventory.py` | `inventory` | `CI / Inventory + Database` | site isolation / transfers |
 | `test_viewer.py` | `auth` | `full-only` | viewer read-only behavior |
+| `test_review_guards.py` | `frontend` | `CI / Frontend + Security` | 審查教訓的確定性守門：索引不得新增 CRLF／混合換行（有基準線）、工作進度新 overlay 必須列入 Esc 判斷（見 `docs/review-lessons.md`） |
 | `test_work_progress.py` | `work_progress` | `full-only` | work progress API / media / RBAC |
 | `test_work_progress_ui_regressions.py` | `frontend`, `work_progress` | `CI / Frontend + Security` | frontend lifecycle regression |
 | `visual/test_css_isolation.py` | `visual` | `CI / Visual (browser)` | Playwright：CSS 跨頁外洩清單（`visual/known_css_leaks.json`）+ computed-style 版面契約；未安裝 visual 群組時自動略過（ubuntu runner） |
@@ -78,6 +79,7 @@
 - `tests/tab_async_lifecycle.test.js`
 - `tests/version_check_runtime.test.js`：由 `test_frontend_assets.py` 的系統更新提示測試執行
 - `tests/kit_stock_status_runtime.test.js`：由 `test_frontend_assets.py` 的整組庫存狀態標籤測試執行
+- `tests/work_progress_create_dialog_runtime.test.js`：由 `test_work_progress_ui_regressions.py` 執行（建立彈窗：換日期／重開草稿、上傳鎖定、Esc 分層、重載失敗）
 - `tests/work_progress_detail_target_lifecycle.test.js`
 - `tests/work_progress_upload_progress.test.js`：由 `test_work_progress_ui_regressions.py` 執行（上傳進度條）
 - `tests/visual/button_probe.js`：由 `visual/test_button_contract.py` 使用

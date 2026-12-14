@@ -82,3 +82,7 @@ This project is indexed by GitNexus as **hvac-inventory** (2218 symbols, 5489 re
 - **要跑全量就用 `./scripts/run-tests.sh all`**：腳本已自動加 `-n auto`（pytest-xdist，已裝；16 核實測 **2504 passed、約 82 秒**，2026-10-20）。需要批量／全量時一律平行，不要串行等。
 - **開發中先跑相關局部組別**（`frontend`／`inventory`／`storage`／`core`…，見腳本表頭的觸發條件），綠了再決定是否全量；使用者明確說「局部就好」時不跑全量。分組組別小，腳本不並行（避免 overhead）。
 - 長測試輸出寫檔並帶 `exit=$?`，用 Monitor 等結果；被中止的 run 不採信其 exit code。測試用專案 `.venv`（全域 python 的 pydantic-core 版本不符）。
+
+## 審查教訓
+
+- 審查／修 bug 後的教訓整理在 `docs/review-lessons.md`（已變成自動檢查的在 `tests/test_review_guards.py`，清單只收自動檢查抓不到的）；改動非同步載入、彈窗、換行格式相關程式前先看一眼。
