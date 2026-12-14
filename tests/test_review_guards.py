@@ -6,6 +6,7 @@
 自動檢查抓不到的事（非同步先後、實機行為、產品判斷）寫在 docs/review-lessons.md。
 
 - 換行格式：James 規則「PR 前要確認 diff 沒有 LF/CRLF 異動」→ 索引（i/）不得出現 CRLF／混合換行。
+- 換行釘住：CRLF／混合的歷史檔必須有 `-text` 屬性（.gitattributes），否則 renormalize 會整檔假異動。
 - 彈窗 Esc：第 2、3 輪都在補「新彈窗沒列進 Esc 判斷」→ 新增 wpr-*-overlay 必須列入建立彈窗的 Esc 判斷或明列豁免。
 每個判斷都抽成純函式，並在本檔用違規樣本證明「真的會擋」。
 """
@@ -65,6 +66,17 @@ def crlf_violations(eol_listing: str, baseline: dict[str, str] = CRLF_BASELINE) 
     return bad
 
 
+def crlf_without_text_attr(eol_listing: str) -> list[str]:
+    """回傳索引內是 CRLF／混合、卻沒有 `-text` 屬性的檔（含非原始碼）：這種檔一旦被 `git add --renormalize`
+    或換行轉換碰到就會整檔假異動。解析 `git ls-files --eol` 的 attr/ 欄位。"""
+    bad = []
+    for line in eol_listing.splitlines():
+        meta, _, path = line.partition("\t")
+        if path and re.search(r"\bi/(crlf|mixed)\b", meta) and "attr/-text" not in meta:
+            bad.append(path)
+    return bad
+
+
 def overlay_ids(sources: dict[str, str]) -> set[str]:
     """工作進度各模組動態建立的 overlay id（overlay.id = 'wpr-xxx-overlay'）。"""
     ids = set()
@@ -100,6 +112,27 @@ def test_crlf_guard_catches_a_violation():
     )
     base = {"app/old.py": "crlf", "app/ok.py": "crlf"}
     assert [v.split("（")[0] for v in crlf_violations(sample, base)] == ["app/new.py", "app/old.py"]
+
+
+def test_crlf_files_are_pinned_with_text_attribute():
+    """歷史 CRLF／混用檔必須在 .gitattributes 用 `-text` 釘住（路徑要和實際檔案一致）：否則 renormalize 或換行轉換會整檔假異動。
+    修法：新增或調整檔案後，到 .gitattributes 的「既有 CRLF／混用換行的檔案」清單補上 `/path -text`；轉成 LF 的檔則同時移出 CRLF_BASELINE 與該清單。"""
+    try:
+        out = subprocess.run(["git", "ls-files", "--eol"], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=60, check=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        pytest.skip("不在 git 工作區，略過換行檢查")
+    bad = crlf_without_text_attr(out)
+    assert not bad, ".gitattributes 沒有用 -text 釘住這些 CRLF／混用檔：\n  " + "\n  ".join(bad)
+
+
+def test_text_attribute_guard_catches_a_violation():
+    sample = (
+        "i/crlf  w/crlf  attr/-text            \tapp/pinned.py\n"
+        "i/crlf  w/crlf  attr/                 \tapp/unpinned.py\n"
+        "i/mixed w/mixed attr/text eol=crlf    \tstart.bat\n"
+        "i/lf    w/lf    attr/text=auto eol=lf \tapp/clean.py\n"
+    )
+    assert crlf_without_text_attr(sample) == ["app/unpinned.py", "start.bat"]
 
 
 def test_every_work_progress_overlay_is_handled_by_the_create_dialog_escape():
