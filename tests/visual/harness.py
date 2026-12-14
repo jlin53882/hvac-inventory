@@ -231,6 +231,13 @@ def open_tab(page, server: LiveServer, tab: str) -> None:
     page.wait_for_timeout(150)
 
 
+def open_calendar_month_view(page, server: LiveServer) -> None:
+    """開行事曆頁並切到「月曆」檢視（2026-12-14 起行事曆一打開預設是清單檢視）。"""
+    open_tab(page, server, "calendar")
+    page.locator('[data-action="cal-view"][data-view="month"]').click()
+    page.wait_for_selector("#cal-main-grid:not([hidden]) .cal-cell")
+
+
 # ---------- CSS 檔案歸屬（外洩偵測用） ----------
 # 值為允許使用該檔規則的頁面清單；None 代表全域檔（base / layout / components / utilities / legacy/core）。
 # 4-pages/<name>.css 預設屬於 <name> 頁；一個檔服務多個畫面時列在 PAGE_CSS_OWNERS。
