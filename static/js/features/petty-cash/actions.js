@@ -8,7 +8,7 @@ import {
   engToggleEditorReceipt, pcChooseReportType, pcOpenEngineeringModal,
 } from './engineering-modal.js';
 import {
-  engToggle, pcChangePage, pcCloseMoreMenuFromAction, pcDelete, pcExport, pcLoadHistory, pcOpenDetail, pcQuickRange,
+  engToggle, pcChangePage, pcCloseMoreMenuFromAction, pcDelete, pcExport, pcLoadHistory, pcOpenDetail, pcQuickRange, pcSyncRangeChips,
   pcResetFilter, renderPettyCash,
 } from './page.js';
 import {
@@ -40,6 +40,7 @@ const PC_ACTIONS = {
   'pc-choose-type': { click: function() { pcChooseReportType(); } },
   'pc-search': { click: function() { pcLoadHistory(true); } },
   'pc-reset-filter': { click: function() { pcResetFilter(); } },
+  'pc-range-sync': { change: function() { pcSyncRangeChips(); } },
   'pc-range': { click: function(el) { pcQuickRange(el.dataset.range); } },
   'pc-page': { click: function(el) { pcChangePage(num(el.dataset.delta)); } },
   'pc-back-to-list': { click: function() { renderPettyCash(); } },

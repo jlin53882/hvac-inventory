@@ -67,8 +67,8 @@ export async function renderWorkProgress() {
         <details class="wpr-custom-range">
           <summary>自訂日期範圍</summary>
           <div class="wpr-history-filters">
-            <div class="wpr-filter-field"><label for="wpr-from">起始日</label><input type="date" id="wpr-from" aria-label="起始日期"></div>
-            <div class="wpr-filter-field"><label for="wpr-to">迄止日</label><input type="date" id="wpr-to" aria-label="迄止日期"></div>
+            <div class="wpr-filter-field"><label for="wpr-from">起始日</label><input type="date" id="wpr-from" aria-label="起始日期" data-action="wpr-range-sync"></div>
+            <div class="wpr-filter-field"><label for="wpr-to">迄止日</label><input type="date" id="wpr-to" aria-label="迄止日期" data-action="wpr-range-sync"></div>
           </div>
         </details>
         <div class="wpr-quick-filters">

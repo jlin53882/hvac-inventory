@@ -438,6 +438,16 @@ def test_quotation_history_pagination_runtime():
     assert r.returncode == 0, f"quotation_history_pagination.test.js 失敗：\n{r.stdout}\n{r.stderr}"
 
 
+def test_quick_range_chip_follows_date_inputs():
+    """快捷鈕反白依目前起訖日期推算；手動改日期後不殘留「本月」（每日工作回報／零用金月報共用）。"""
+    r = subprocess.run(["node", os.path.join(BASE_DIR, "tests", "date_range_runtime.test.js")], capture_output=True, text=True, encoding="utf-8", timeout=120)
+    assert r.returncode == 0, f"date_range_runtime.test.js 失敗：\n{r.stdout}\n{r.stderr}"
+    wpr = read(os.path.join(BASE_DIR, "static", "js", "features", "work-progress", "page.js"))
+    pc = read(os.path.join(BASE_DIR, "static", "js", "features", "petty-cash", "page.js"))
+    assert 'id="wpr-from" aria-label="起始日期" data-action="wpr-range-sync"' in wpr
+    assert 'id="pc-f-from" type="date" data-action="pc-range-sync"' in pc
+
+
 def test_quotation_mutations_gate_by_item_permission():
     js = read(QUOTATION_RENDER_JS)
     assert "function quoteCanManage()" in js
