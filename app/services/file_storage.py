@@ -24,6 +24,9 @@ from typing import Any
 from PIL import Image, ImageOps
 
 import app.config as app_config
+from app.services.app_log import get_logger
+
+logger = get_logger(__name__)
 
 MAX_IMAGE_PIXELS = 40_000_000
 PREVIEW_WIDTH = 800
@@ -53,6 +56,9 @@ _IMAGE_FORMAT_BY_EXT = MappingProxyType({
     ".tif": "TIFF",
     ".tiff": "TIFF",
 })
+# iPhone 等手機的 JPEG 可能內含多張圖（HDR gain map／景深），Pillow 會辨識為 MPO；
+# 主圖仍是標準 JPEG，一般 JPEG 解碼器可直接讀取，因此視同 JPEG。
+_JPEG_FORMATS = frozenset({"JPEG", "MPO"})
 
 
 @dataclass(frozen=True)
@@ -182,6 +188,14 @@ def _resize_to_width(image: Image.Image, width: int) -> Image.Image:
     return image.resize((width, int(image.height * width / image.width)), Image.Resampling.LANCZOS)
 
 
+def _log_image_rejected(reason: str, data: bytes, expected: str | None, actual: str | None) -> None:
+    """記錄圖片被拒的實際格式與檔頭，供事後判斷原因；不記檔名與影像內容（可能含個資）。"""
+    logger.warning(
+        "圖片上傳被拒：%s expected=%s actual=%s bytes=%d header=%s",
+        reason, expected, actual, len(data), data[:12].hex(),
+    )
+
+
 def _image_variants(data: bytes, expected_format: str | None = None) -> tuple[bytes, bytes, int, int]:
     """產生 preview / thumbnail，回傳 (preview, thumbnail, 原圖寬, 原圖高)。
 
@@ -193,20 +207,23 @@ def _image_variants(data: bytes, expected_format: str | None = None) -> tuple[by
     """
     try:
         with Image.open(io.BytesIO(data)) as opened:
-            if expected_format is not None and opened.format != expected_format:
+            actual_format = "JPEG" if opened.format in _JPEG_FORMATS else opened.format
+            if expected_format is not None and actual_format != expected_format:
+                _log_image_rejected("格式不一致", data, expected_format, opened.format)
                 raise ValueError("圖片內容與副檔名不一致")
             if opened.width * opened.height > MAX_IMAGE_PIXELS:
                 raise ValueError("圖片解析度過高")
             width, height = opened.size
             if opened.getexif().get(_EXIF_ORIENTATION) in _ROTATED_ORIENTATIONS:
                 width, height = height, width
-            if opened.format == "JPEG":
+            if actual_format == "JPEG":
                 opened.draft("RGB", (PREVIEW_WIDTH, PREVIEW_WIDTH))
             opened.load()
             image = ImageOps.exif_transpose(opened).convert("RGB")
     except ValueError:
         raise
     except Exception as exc:
+        _log_image_rejected("無法解析", data, expected_format, None)
         raise ValueError("無法解析圖片") from exc
 
     preview = _resize_to_width(image, PREVIEW_WIDTH)

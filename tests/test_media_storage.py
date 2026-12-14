@@ -1149,3 +1149,51 @@ def test_store_asset_custom_base_relative_dir_isolated_layout(media_env):
     assert (upload_dir / asset.original_path).exists()
     assert (upload_dir / asset.preview_path).exists()
     assert (upload_dir / asset.thumbnail_path).exists()
+
+
+def _iphone_mpo() -> bytes:
+    """模擬 iPhone 的多圖 JPEG（主圖 + gain map，EXIF 標示直拍需轉正）。"""
+    out = io.BytesIO()
+    exif = Image.Exif()
+    exif[0x0112] = 6
+    Image.new("RGB", (1600, 1200), "red").save(
+        out, "MPO", save_all=True, append_images=[Image.new("RGB", (400, 300), "gray")], exif=exif)
+    data = out.getvalue()
+    assert Image.open(io.BytesIO(data)).format == "MPO"
+    return data
+
+
+@pytest.mark.parametrize("filename", ["IMG_0001.jpg", "image.jpeg"])
+def test_item_photo_accepts_iphone_multi_picture_jpeg(media_env, filename):
+    """iPhone MPO 照片視同 JPEG：可上傳、縮圖與預覽為轉正後的單張 JPEG。"""
+    client, _, _ = media_env
+    item = client.post("/api/items", json={
+        "name": "iPhone 照片", "stocks": [{"location": "A", "qty": 1}]}).json()
+    data = _iphone_mpo()
+    uploaded = client.post(f"/api/items/{item['id']}/photo", files={"file": (filename, data, "image/jpeg")})
+    assert uploaded.status_code == 200, uploaded.text
+    for url in (uploaded.json()["preview_url"], uploaded.json()["thumbnail_url"]):
+        got = client.get(url)
+        assert got.status_code == 200
+        with Image.open(io.BytesIO(got.content)) as image:
+            assert image.format == "JPEG"
+            assert image.height > image.width
+
+
+def test_mismatched_photo_is_rejected_and_logs_actual_format(monkeypatch):
+    """放寬 MPO 不影響其他格式檢查；被拒時 log 留下實際格式，且不含檔名。"""
+    from app.services import file_storage
+    messages = []
+    monkeypatch.setattr(file_storage.logger, "warning", lambda msg, *args: messages.append(msg % args))
+    png = io.BytesIO()
+    Image.new("RGB", (8, 8)).save(png, "PNG")
+    with pytest.raises(ValueError, match="副檔名不一致"):
+        file_storage.prepare_media(png.getvalue(), "secret-name.jpg")
+    with pytest.raises(ValueError, match="副檔名不一致"):
+        file_storage.prepare_media(_iphone_mpo(), "secret-name.png")
+    with pytest.raises(ValueError, match="無法解析圖片"):
+        file_storage.prepare_media(b"\x00\x00\x00\x18ftypheic", "secret-name.jpg")
+    assert "expected=JPEG actual=PNG" in messages[0]
+    assert "expected=PNG actual=MPO" in messages[1]
+    assert b"ftypheic".hex() in messages[2]
+    assert not any("secret-name" in m for m in messages)

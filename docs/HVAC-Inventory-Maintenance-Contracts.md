@@ -88,6 +88,8 @@ Server and frontend status consumers must use the same normalization boundary. D
 
 ### 3.4 Mutation boundaries
 
+- Removing an empty location goes through `app/services/inventory_stock.py::delete_stock_location()`. A location referenced by an active return is rejected (400); other movement references only lose their stock id, while the site/location text snapshot stays.
+- Reducing a stockout whose source stock id is missing adds back only when the item has exactly one location; otherwise it is rejected and the user returns it to a chosen location.
 - Quantity adjustments are delta operations and must retain reason, transaction, quantity normalization, and prepared invariant checks. A user-selected location adjustment must address `item_stocks.id` and write that exact location to the movement destination; it must not fall back to another row.
 - Stock identity, optimistic-lock fields, and location-rename two-phase handling are part of the write contract.
 - BOM rows must be aggregated by item before kit shortage calculation and deduction; duplicate item IDs in kit input are invalid.

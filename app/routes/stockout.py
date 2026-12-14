@@ -270,12 +270,14 @@ def list_stock_outs(limit: int = Query(100, ge=1, le=500), search: str = "", sit
 
 
 def _add_back_to_first_stock(conn, item_id, qty):
-    """退回/補回：把數量加回第一筆位置庫存（與 adjust_qty 正數邏輯一致）"""
+    """補回沒有來源位置的出庫：只有一個位置時加回該位置；多個位置時拒絕，避免猜錯位置。"""
     qty = _positive_qty(qty, "退回數量")
     stocks = conn.execute(
         "SELECT * FROM item_stocks WHERE item_id=? ORDER BY id", (item_id,)).fetchall()
     if not stocks:
         raise HTTPException(400, "品項無庫存位置，無法退回")
+    if len(stocks) > 1:
+        raise HTTPException(400, "原始來源位置已不存在或未記錄，無法直接減少數量；請改用「退回」並選擇庫存位置")
     conn.execute("UPDATE item_stocks SET qty=ROUND(qty+?,3), updated_at=? WHERE id=?",
                  (qty, datetime.datetime.now().isoformat(), stocks[0]["id"]))
 

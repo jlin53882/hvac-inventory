@@ -37,7 +37,7 @@ from app.models import (
 from app.services import movement_time
 from app.services.auth import require_perm
 from app.services.file_storage import delete_asset_files
-from app.services.inventory_stock import assert_projected_inventory, normalize_stock_location
+from app.services.inventory_stock import assert_projected_inventory, delete_stock_location, normalize_stock_location
 from app.services.photo_store import has_photo, invalidate_photo_ids_cache, legacy_photo_path, list_photo_ids
 from app.services.quantity import canonical_qty
 
@@ -478,7 +478,7 @@ def _write_stock_changes(conn, item_id: int, existing: dict, payload_existing: d
         if canonical_qty(old["qty"]) != 0:
             raise HTTPException(
                 400, f"位置「{old['location']}」仍有庫存 {old['qty']}，請先將數量調整為 0 再移除")
-        conn.execute("DELETE FROM item_stocks WHERE id=? AND item_id=?", (stock_id, item_id))
+        delete_stock_location(conn, stock_id, old["location"])
 
     # Phase B — 正式寫入 final location + qty + note
     for stock_id, stock in payload_existing.items():
@@ -679,7 +679,7 @@ def delete_stock(stock_id: int):
             raise HTTPException(404, "找不到該庫存位置")
         if canonical_qty(row["qty"]) != 0:
             raise HTTPException(400, f"此位置仍有庫存 {row['qty']}，請先將數量調整為 0 再刪除位置")
-        conn.execute("DELETE FROM item_stocks WHERE id=?", (stock_id,))
+        delete_stock_location(conn, stock_id, row["location"])
         conn.commit()
         return {"ok": True}
 

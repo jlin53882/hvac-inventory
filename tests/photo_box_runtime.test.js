@@ -77,6 +77,22 @@ async function verifyUploadNotifiesListenerBeforeRender() {
   assert.equal(input.value, '', 'same file must be selectable again');
 }
 
+/** 上傳被拒或檔案不合規：只提示，input 仍要清空，否則重選同一張不會觸發 change。 */
+async function verifyFailedUploadResetsInput() {
+  resetBox('e-photo-box');
+  nextFetch = () => mockResponse({ detail: '圖片內容與副檔名不一致' }, 400);
+  const rejected = { files: [goodFile], dataset: {}, value: 'x' };
+  await context.uploadItemPhoto(5, rejected);
+  assert.match(calls.toast.at(-1).message, /圖片內容與副檔名不一致/);
+  assert.equal(rejected.value, '');
+
+  const fetchCount = calls.fetch.length;
+  const invalid = { files: [badFile], dataset: {}, value: 'x' };
+  await context.uploadItemPhoto(5, invalid);
+  assert.equal(calls.fetch.length, fetchCount);
+  assert.equal(invalid.value, '');
+}
+
 /** 刪除：listener 收到清空的 patch，照片區回到「尚無照片」。 */
 async function verifyDeleteNotifiesListener() {
   const preparedBox = resetBox('pe-photo-box');
@@ -139,6 +155,7 @@ function verifyInvalidPickKeepsOtherInput() {
 (async () => {
   verifyBoxIdIsCarriedIntoMarkup();
   await verifyUploadNotifiesListenerBeforeRender();
+  await verifyFailedUploadResetsInput();
   await verifyDeleteNotifiesListener();
   await verifyPendingUploadPaths();
   verifyInvalidPickKeepsOtherInput();

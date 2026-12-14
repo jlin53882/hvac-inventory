@@ -8199,6 +8199,7 @@ async function uploadItemPhoto(itemId, input) {
 	const fileError = photoFileError(file);
 	if (fileError) {
 		toast(fileError, "error");
+		input.value = "";
 		return;
 	}
 	const boxId = input.dataset.box || ITEM_PHOTO_BOX_ID;
@@ -8229,8 +8230,9 @@ async function uploadItemPhoto(itemId, input) {
 		renderPhotoBox(itemId, true, boxId);
 	} catch {
 		toast("上傳失敗", "error");
+	} finally {
+		input.value = "";
 	}
-	input.value = "";
 }
 async function deleteItemPhoto(itemId, boxId = ITEM_PHOTO_BOX_ID) {
 	try {

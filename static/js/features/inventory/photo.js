@@ -75,7 +75,7 @@ export async function uploadItemPhoto(itemId, input) {
   const file = input.files && input.files[0];
   if (!file) return;
   const fileError = photoFileError(file);
-  if (fileError) { toast(fileError, 'error'); return; }
+  if (fileError) { toast(fileError, 'error'); input.value = ''; return; }
   const boxId = input.dataset.box || ITEM_PHOTO_BOX_ID;
   const fd = new FormData();
   fd.append('file', file);
@@ -95,7 +95,7 @@ export async function uploadItemPhoto(itemId, input) {
     if (listener) listener(itemId, patch);
     renderPhotoBox(itemId, true, boxId);
   } catch { toast('上傳失敗', 'error'); }
-  input.value = '';  // 允許重選同一檔案
+  finally { input.value = ''; }  // 成功或失敗都清空，允許重選同一檔案
 }
 
 // 刪除照片（冪等）

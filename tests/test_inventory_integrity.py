@@ -838,3 +838,71 @@ class TestStockIdentity:
         assert r.status_code == 409
         # 名稱也沒改
         assert _get_item(client, item["id"])["name"] == "冷媒"
+
+
+class TestRemoveReferencedStockLocation:
+    """移除數量 0、但仍被 movements 外鍵引用的位置（舊行為：IntegrityError → 500）。"""
+
+    def _emptied(self, client):
+        """A倉 出庫到 0，B倉 仍有 5；回傳 (item, A倉列, B倉列, 出庫紀錄)。"""
+        item = _add_item(client, stocks=[{"location": "A倉", "qty": 2}, {"location": "B倉", "qty": 5}])
+        out = client.post("/api/stockout", json={
+            "item_id": item["id"], "qty": 2, "location": "A倉", "destination": "客戶"})
+        assert out.status_code == 200, out.text
+        a, b = _get_item(client, item["id"])["stocks"]
+        rec = [m for m in client.get("/api/movements").json() if m["item_id"] == item["id"] and m["reason"].startswith("出庫")][0]
+        assert rec["source_stock_id"] == a["id"]
+        return item, a, b, rec
+
+    def _remove(self, client, item, stock, via):
+        if via == "delete":
+            return client.delete(f"/api/stocks/{stock['id']}")
+        keep = [s for s in _get_item(client, item["id"])["stocks"] if s["id"] != stock["id"]]
+        return client.patch(f"/api/items/{item['id']}", json={"stocks": [
+            {"id": s["id"], "location": s["location"], "qty": s["qty"], "note": s["note"],
+             "stock_updated_at": s["updated_at"]} for s in keep]})
+
+    @pytest.mark.parametrize("via", ["edit", "delete"])
+    def test_stockout_source_is_unlinked_but_history_kept(self, client, via):
+        item, a, b, rec = self._emptied(client)
+        r = self._remove(client, item, a, via)
+        assert r.status_code == 200, r.text
+        assert [s["id"] for s in _get_item(client, item["id"])["stocks"]] == [b["id"]]
+        after = [m for m in client.get("/api/movements").json() if m["id"] == rec["id"]][0]
+        assert after["source_stock_id"] is None
+        assert {k: v for k, v in after.items() if k != "source_stock_id"} == \
+            {k: v for k, v in rec.items() if k != "source_stock_id"}
+        assert after["source_location"] == "A倉"
+        # 只剩一個位置 → 退回自動帶入
+        ret = client.post(f"/api/stockouts/{rec['id']}/return", json={})
+        assert ret.status_code == 200, ret.text
+        assert _db_sum(item["id"]) == 7
+
+    @pytest.mark.parametrize("via", ["edit", "delete"])
+    def test_active_return_blocks_removal(self, client, via):
+        """有效退回仍引用該位置 → 400，位置與紀錄關聯都維持原狀。"""
+        item, a, _b, rec = self._emptied(client)
+        ret = client.post(f"/api/stockouts/{rec['id']}/return", json={"return_stock_id": a["id"]}).json()
+        out = client.post("/api/stockout", json={
+            "item_id": item["id"], "qty": 2, "location": "A倉", "destination": "客戶2"})
+        assert out.status_code == 200, out.text
+        r = self._remove(client, item, a, via)
+        assert r.status_code == 400
+        assert "A倉" in r.json()["detail"] and "退回紀錄" in r.json()["detail"]
+        assert len(_get_item(client, item["id"])["stocks"]) == 2
+        linked = [m for m in client.get("/api/movements").json() if m["id"] == ret["return_movement_id"]][0]
+        assert linked["return_stock_id"] == a["id"] and linked["source_stock_id"] == a["id"]
+
+    def test_reducing_unlinked_stockout_never_guesses_location(self, client):
+        """來源位置已移除：多個位置時減量要擋下且不動庫存；剩一個位置時加回該位置。"""
+        item, a, b, rec = self._emptied(client)
+        assert self._remove(client, item, a, "edit").status_code == 200
+        added = client.post(f"/api/items/{item['id']}/stocks", json={"location": "C倉", "qty": 0})
+        assert added.status_code == 201, added.text
+        r = client.patch(f"/api/stockouts/{rec['id']}", json={"qty": 1})
+        assert r.status_code == 400 and "退回" in r.json()["detail"]
+        assert _db_sum(item["id"]) == 5
+        c = [s for s in _get_item(client, item["id"])["stocks"] if s["location"] == "C倉"][0]
+        assert client.delete(f"/api/stocks/{c['id']}").status_code == 200
+        assert client.patch(f"/api/stockouts/{rec['id']}", json={"qty": 1}).status_code == 200
+        assert [(s["id"], s["qty"]) for s in _get_item(client, item["id"])["stocks"]] == [(b["id"], 6)]

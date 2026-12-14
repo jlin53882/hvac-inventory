@@ -69,6 +69,25 @@ def assert_projected_inventory(conn, item_id, stock_delta=0, prepared_delta=0):
     return projected_total, projected_prepared
 
 
+def delete_stock_location(conn, stock_id, location):
+    """刪除一列已歸零的位置庫存；呼叫端須先確認 qty 為 0 並持有寫入交易。
+
+    ``movements`` 以外鍵引用位置列，直接刪除會觸發 FOREIGN KEY 錯誤：
+    - 有效的退回紀錄仍引用 → 400。撤銷／編輯退回要靠 ``return_stock_id`` 扣回庫存，
+      解除後撤銷會漏扣。
+    - 其餘引用（出庫來源、已撤銷的退回）→ 只清空 id；``*_site``／``*_location`` 文字快照保留。
+    """
+    active_return = conn.execute(
+        "SELECT 1 FROM movements WHERE return_stock_id=? AND reverted_at IS NULL LIMIT 1",
+        (stock_id,)).fetchone()
+    if active_return:
+        raise HTTPException(
+            400, f"位置「{location or '未標示'}」有退回紀錄，無法移除；請保留此位置（數量 0 不影響庫存）")
+    conn.execute("UPDATE movements SET source_stock_id=NULL WHERE source_stock_id=?", (stock_id,))
+    conn.execute("UPDATE movements SET return_stock_id=NULL WHERE return_stock_id=?", (stock_id,))
+    conn.execute("DELETE FROM item_stocks WHERE id=?", (stock_id,))
+
+
 _IN_CHUNK = 500
 
 
