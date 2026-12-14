@@ -1,6 +1,44 @@
+# 換行格式政策（2026-12-14）
+# 預設：文字檔入庫為 LF，工作區也用 LF。
+# 注意：repo 內有一批「歷史上就是 CRLF（或 CRLF/LF 混用）」的檔案，一律用 -text 保持現狀，
+# 避免 `git add --renormalize` 或編輯器造成整檔假異動。要把某個檔改成 LF，請在獨立 PR 內
+# 「轉換內容 + 從下方清單移除該行」一起做，不要夾帶在功能 PR 裡。
+# 驗證：`git add --renormalize . && git status --short` 必須沒有任何輸出。
+* text=auto eol=lf
+
 # ES modules 與 Vite 建置結果固定用 LF：Windows / Linux 建置出相同內容與 hash（CI 以 git diff 檢查 static/dist 是否與原始碼一致）
 static/js/** text eol=lf
 static/dist/** text eol=lf -diff linguist-generated
 package.json text eol=lf
 package-lock.json text eol=lf -diff
 vite.config.mjs text eol=lf
+
+# 既有 CRLF／混用換行的檔案：保持現狀，不做換行轉換
+.gitignore -text
+app/routes/export.py -text
+app/routes/items.py -text
+app/routes/kits.py -text
+app/routes/photos.py -text
+app/routes/stockout.py -text
+app/services/app_log.py -text
+app/services/sync_scheduler.py -text
+main.py -text
+scripts/generate_template.py -text
+setup.bat -text
+start.bat -text
+static/css/3-components/upload-list.css -text
+static/css/4-pages/calendar.css -text
+static/css/4-pages/quotation-upload.css -text
+static/css/4-pages/signed-reports.css -text
+tests/kit_stock_status_runtime.test.js -text
+tests/test_app_logging.py -text
+tests/test_gcal_sync.py -text
+tests/test_inventory_integrity.py -text
+tests/test_main.py -text
+tests/test_notifications.py -text
+tests/test_phase2_movements_filter.py -text
+tests/test_prepared_api.py -text
+tests/test_stock_snapshot.py -text
+tests/test_v101.py -text
+tests/test_viewer.py -text
+外網啟動.bat -text
