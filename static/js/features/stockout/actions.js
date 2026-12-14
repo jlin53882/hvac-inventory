@@ -7,6 +7,7 @@ import { closeStockoutExportDialog, openStockoutExportDialog, submitStockoutExpo
 import {
   deleteStockoutReturn, openEditStockoutModal, openEditStockoutReturnModal, openKitPrepareModal, openNonStockOutModal,
   openNonStockPrepareModal, openOutModal, openPrepareModal, openPreparedEditModal, openPreparedOutModal, returnPrepared, returnStockout,
+  submitKitPrepare,
   submitEditStockout, submitNonStockOut, submitNonStockPrepare, submitPrepare, submitPreparedEdit, submitPreparedOut,
   submitReturnStockout, submitStockOut,
 } from './modals.js';
@@ -43,6 +44,7 @@ const STOCKOUT_ACTIONS = {
   'stockout-submit-out': { click: function() { submitStockOut(); } },
   'stockout-submit-nonstock-out': { click: function() { submitNonStockOut(); } },
   'stockout-submit-nonstock-prepare': { click: function() { submitNonStockPrepare(); } },
+  'stockout-submit-kit-prepare': { click: function(el) { submitKitPrepare(stockoutActionId(el)); } },
   'stockout-submit-prepare': { click: function() { submitPrepare(); } },
   'stockout-submit-prepared-out': { click: function() { submitPreparedOut(); } },
   'stockout-submit-edit': { click: function() { submitEditStockout(); } },

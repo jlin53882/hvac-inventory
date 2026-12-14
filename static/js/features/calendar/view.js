@@ -155,6 +155,19 @@ function calRenderHelper(dayEvents) {
 
 // ========== 月曆 ==========
 /**
+ * 點月曆格：選取該日並重繪月曆與當日派工。
+ * @param {string} ds 日期字串 YYYY-MM-DD。
+ * @returns {void}
+ */
+export function calSelectDate(ds) {
+  const [y, m, d] = ds.split('-').map(Number);
+  calendarState.calSelected = new Date(y, m - 1, d);
+  _syncCalendarDateControls();
+  calRenderMonth();
+  calRenderDay();
+}
+
+/**
  * 依月份實際需要的完整週數繪製月曆，避免固定六週多顯示隔月日期。
  * @returns {void} 更新月曆格與桌面列數。
  */
@@ -190,12 +203,8 @@ export function calRenderMonth() {
       + (isToday ? ' cal-today' : '')
       + (dayOfWeek === 0 || dayOfWeek === 6 ? ' cal-weekend-cell' : '');
     c.innerHTML = `<span class="cal-day-num">${d}</span>`;
-    c.onclick = () => {
-      calendarState.calSelected = new Date(y, m, d);
-      _syncCalendarDateControls();
-      calRenderMonth();
-      calRenderDay();
-    };
+    c.dataset.action = 'cal-select-date';
+    c.dataset.date = ds;
     const evts = calendarState.calEvents.filter(e => e.date === ds)
       // 2026-08-14：空時間排最後（未指定時間的派工排在當天行程尾）
       .sort((a, b) => (a.start_time || '99:99').localeCompare(b.start_time || '99:99'));

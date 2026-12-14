@@ -596,11 +596,11 @@ export function openKitPrepareModal(kitId, kitName) {
   });
   document.getElementById('kit-prepare-list').innerHTML = listHtml;
   document.getElementById('kit-prepare-note').value = '';
-  document.getElementById('kit-prepare-submit').onclick = function() { submitKitPrepare(kit.item_id); };
+  document.getElementById('kit-prepare-submit').dataset.id = kit.item_id;
   openModal('kit-prepare-modal');
 }
 
-async function submitKitPrepare(kitItemId) {
+export async function submitKitPrepare(kitItemId) {
   const item = getAllItems().find(i => i.id === kitItemId);
   if (!item) { toast('品項不存在', 'error'); return; }
   const note = document.getElementById('kit-prepare-note').value.trim();

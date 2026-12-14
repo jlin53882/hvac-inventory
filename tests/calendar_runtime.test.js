@@ -27,6 +27,7 @@ function createDocument() {
       this.textContent = '';
       this.style = { display: '', setProperty(name, value) { this[name] = value; } };
       this.children = [];
+      this.dataset = {};
       this.className = '';
       this.hidden = false;
     }

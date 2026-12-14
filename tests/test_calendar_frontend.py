@@ -364,7 +364,8 @@ def test_calendar_cell_selected_highlight_js():
     - 08-14 變體 A：今天完全不標記（不再產生 cal-today class，避免今天與選中同時有框）"""
     js = read_calendar_js_all()
     assert "cal-selected" in js                          # 渲染時加選中 class
-    assert "calSelected = new Date(y, m, d)" in js       # 點擊格子設定選中日期
+    assert "c.dataset.action = 'cal-select-date'" in js    # 點擊格子走事件委派
+    assert "calSelected = new Date(y, m - 1, d)" in js   # calSelectDate 設定選中日期
     assert "_syncCalendarDateControls()" in js            # 月曆與頂部/右側日期同步
     assert "function _parseLocalDate(value)" in js       # input date 字串先正規化成 Date
     assert "cal-today" in js                             # 今天要有 Blue Circle/Badge

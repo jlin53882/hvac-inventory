@@ -25,7 +25,7 @@ function runCase(renderFile, ctl, mobile, label) {
   const el = () => ({
     set innerHTML(v) { inner = v; },
     set textContent(v) {},
-    set onclick(f) {},
+    dataset: {},
     classList: { add() {} },
     querySelector: () => ({ addEventListener: (ev, fn) => { listener = fn; } }),
   });

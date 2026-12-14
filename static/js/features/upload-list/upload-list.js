@@ -222,7 +222,7 @@ export function createUploadListPage(config) {
           <span class="dsr-modal__note">若預覽失敗，請直接下載原檔</span>
           <span class="dsr-modal__actions">
             <button class="btn btn--secondary btn--md" data-action="upl-close-preview" data-ctl="${esc(ctl)}">關閉</button>
-            <button class="btn btn--primary btn--md" id="upl-dl-btn">⬇️ 下載原檔</button>
+            <button class="btn btn--primary btn--md" id="upl-dl-btn" data-action="upl-preview-download">⬇️ 下載原檔</button>
           </span>
         </div>
       </div>
@@ -469,7 +469,7 @@ export function createUploadListPage(config) {
       } else body.innerHTML = '<iframe src="' + previewUrl + '" class="upl-preview-frame">';
     }
     else body.innerHTML = '<div class="upl-preview-fallback upl-preview-fallback--dark"><div class="upl-preview-icon">📎</div><div class="upl-preview-name">' + esc(name) + '</div><div class="upl-preview-note">此格式不支援線上預覽</div></div>';
-    $('upl-dl-btn').onclick = () => window.open(downloadUrl, '_blank');
+    $('upl-dl-btn').dataset.url = downloadUrl;
     $('upl-overlay').classList.add('is-open');
   }
 
@@ -566,6 +566,7 @@ const UPLOAD_LIST_ACTIONS = {
   'upl-close-preview-backdrop': { click: function(el, event) { if (event.target === el) controllerOf(el).closePreview(); } },
   'upl-preview': { click: function(el) { controllerOf(el).preview(Number(el.dataset.id)); } },
   'upl-edit': { click: function(el) { controllerOf(el).edit(Number(el.dataset.id)); } },
+  'upl-preview-download': { click: function(el) { window.open(el.dataset.url, '_blank'); } },
   'upl-download': { click: function(el) { controllerOf(el).download(Number(el.dataset.id)); } },
   'upl-remove': { click: function(el) { controllerOf(el).remove(Number(el.dataset.id)); } },
 };

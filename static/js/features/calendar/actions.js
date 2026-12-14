@@ -9,7 +9,7 @@ import {
 import { calSearch } from './search.js';
 import { calAddSvc, calDelSvc, calSetColor, calSetTab, calUpdSvc, calUpdSvcActive } from './settings-modal.js';
 import {
-  calChangeMonth, calClearSearch, calExport, calJumpToDate, calPickDate, calPickToday, calRetryLoad, calShiftDay,
+  calChangeMonth, calClearSearch, calExport, calJumpToDate, calPickDate, calPickToday, calRetryLoad, calSelectDate, calShiftDay,
 } from './view.js';
 
 const id = function(el) { return Number(el.dataset.id); };
@@ -24,6 +24,7 @@ const CAL_ACTIONS = {
     click: function(el) { calJumpToDate(el.dataset.date); },
     keydown: function(el, event) { if (event.key === 'Enter' || event.key === ' ') el.click(); },
   },
+  'cal-select-date': { click: function(el) { calSelectDate(el.dataset.date); } },
   'cal-month': { click: function(el) { calChangeMonth(Number(el.dataset.delta)); } },
   'cal-today': { click: function() { calPickToday(); } },
   'cal-day': { click: function(el) { calShiftDay(Number(el.dataset.delta)); } },

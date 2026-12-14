@@ -38,6 +38,8 @@ const FILES = [
 const DOM_ONLY = new Set([
   'ui-goto', 'settings-unit-group-toggle', 'pc-noop', 'pc-type-overlay-close', 'pc-collapse-toggle', 'wpr-scroll-history',
   'wpr-pick-album', 'wpr-pick-camera',
+  'core-unit-confirm', 'core-unit-cancel',   // 呼叫開啟快速新增列時登記的閉包（property_handler_migration_runtime 驗證）
+  'photo-lightbox-close', 'upl-preview-download',   // 只移除 overlay / 開新分頁
   'photo-lightbox:error', 'photo-lightbox:load',   // 縮圖載入失敗 / 成功時的備援切換（只動 DOM）
   'cal-jump-date:keydown',   // Enter / 空白鍵只是轉成 el.click()（click 那條會呼叫 calJumpToDate）
 ]);
@@ -86,6 +88,7 @@ for (const file of FILES) {
   const context = {
     console,
     location: {},
+    window: { open() {} },
     confirm: () => true,
     document: {
       getElementById: () => ({ click() {}, remove() {}, scrollIntoView() {}, value: '', hidden: false, classList: { toggle() {}, add() {}, remove() {} } }),

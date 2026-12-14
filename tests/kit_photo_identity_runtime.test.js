@@ -61,7 +61,7 @@ const context = vm.createContext({
     querySelectorAll: () => [],
     createElement(tag) {
       assert.equal(tag, 'div');
-      return { ...overlay };
+      return { ...overlay, dataset: {} };
     },
     body: { appendChild() {} },
   },

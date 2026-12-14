@@ -1,6 +1,6 @@
 import { A as appState, C as resolveAccessiblePageTab, D as INVENTORY_PENDING_ITEMS, E as INVENTORY_ALERT_ITEMS, M as pendingByStock, N as state_exports$8, O as INVENTORY_SITES, P as __exportAll, T as DATA_REFRESH_PRESERVE_MOUNT_TABS, _ as canAccessPage, a as absNum, b as firstAccessiblePageTab, c as closeModalForce, d as initUtils, f as openModal, g as utils_exports, h as todayStr, i as setUnauthorizedHandler, j as pending, k as ITEMLESS_TABS, l as esc, m as toast, n as apiFetch, o as apiErrorMessage, r as api_client_exports, s as closeModal, t as apiDownload, u as hasPerm, v as checkAuth, w as session_exports, x as handleUnauthorized, y as currentUser } from "./api-client-DYnNJvCF.js";
 import { i as createActionDelegate, n as ui_actions_exports, r as actions_exports$7, t as initUiActions } from "./ui-actions-CPAv7AF2.js";
-import { A as setDestinationsLoadedSite, C as getPreparedItems, D as setCurrentCategories, E as setCurrentBrands, F as shared_read_model_exports, M as setGlobalCabinetList, N as setInventoryLoadedSite, O as setCurrentKitItems, P as setPreparedItems, S as getInventoryLoadedSite, _ as getCurrentKitItems, b as getFullItemsLoadedSite, c as qty_exports, d as loadUnits, g as getCurrentCategories, h as getCurrentBrands, i as openChangePwModal, j as setFullItemsLoadedSite, k as setDestinations, l as fillUnitSelect, o as Qty, p as units_exports, r as initAccountActions, s as qtyInputOrToast, t as change_password_exports, u as initUnitActions, v as getDestinations, w as patchCurrentKit, x as getGlobalCabinetList, y as getDestinationsLoadedSite } from "./change-password-pIC3VO99.js";
+import { A as setDestinationsLoadedSite, C as getPreparedItems, D as setCurrentCategories, E as setCurrentBrands, F as shared_read_model_exports, M as setGlobalCabinetList, N as setInventoryLoadedSite, O as setCurrentKitItems, P as setPreparedItems, S as getInventoryLoadedSite, _ as getCurrentKitItems, b as getFullItemsLoadedSite, c as qty_exports, d as loadUnits, g as getCurrentCategories, h as getCurrentBrands, i as openChangePwModal, j as setFullItemsLoadedSite, k as setDestinations, l as fillUnitSelect, o as Qty, p as units_exports, r as initAccountActions, s as qtyInputOrToast, t as change_password_exports, u as initUnitActions, v as getDestinations, w as patchCurrentKit, x as getGlobalCabinetList, y as getDestinationsLoadedSite } from "./change-password-jyNm92TG.js";
 //#region static/js/core/request-guard.js
 var request_guard_exports = /* @__PURE__ */ __exportAll({
 	createKeyedRequestGuard: () => createKeyedRequestGuard,
@@ -3586,7 +3586,7 @@ function createUploadListPage(config) {
           <span class="dsr-modal__note">若預覽失敗，請直接下載原檔</span>
           <span class="dsr-modal__actions">
             <button class="btn btn--secondary btn--md" data-action="upl-close-preview" data-ctl="${esc(ctl)}">關閉</button>
-            <button class="btn btn--primary btn--md" id="upl-dl-btn">⬇️ 下載原檔</button>
+            <button class="btn btn--primary btn--md" id="upl-dl-btn" data-action="upl-preview-download">⬇️ 下載原檔</button>
           </span>
         </div>
       </div>
@@ -3839,7 +3839,7 @@ function createUploadListPage(config) {
 				});
 			} else body.innerHTML = "<iframe src=\"" + previewUrl + "\" class=\"upl-preview-frame\">";
 		} else body.innerHTML = "<div class=\"upl-preview-fallback upl-preview-fallback--dark\"><div class=\"upl-preview-icon\">📎</div><div class=\"upl-preview-name\">" + esc(name) + "</div><div class=\"upl-preview-note\">此格式不支援線上預覽</div></div>";
-		$("upl-dl-btn").onclick = () => window.open(downloadUrl, "_blank");
+		$("upl-dl-btn").dataset.url = downloadUrl;
 		$("upl-overlay").classList.add("is-open");
 	}
 	function closePreview() {
@@ -3987,6 +3987,9 @@ var uploadListDelegate = createActionDelegate("upl-", {
 	} },
 	"upl-edit": { click: function(el) {
 		controllerOf(el).edit(Number(el.dataset.id));
+	} },
+	"upl-preview-download": { click: function(el) {
+		window.open(el.dataset.url, "_blank");
 	} },
 	"upl-download": { click: function(el) {
 		controllerOf(el).download(Number(el.dataset.id));
@@ -4691,6 +4694,7 @@ var view_exports = /* @__PURE__ */ __exportAll({
 	calRenderMonth: () => calRenderMonth,
 	calRenderReminder: () => calRenderReminder,
 	calRetryLoad: () => calRetryLoad,
+	calSelectDate: () => calSelectDate,
 	calSetLoadState: () => calSetLoadState,
 	calShiftDay: () => calShiftDay
 });
@@ -4842,6 +4846,18 @@ function calRenderHelper(dayEvents) {
 	el.innerHTML = "<strong>💡 小提醒</strong><ul><li>點擊日期可查看當天派工</li><li>可從右上角匯出日報表</li></ul>";
 }
 /**
+* 點月曆格：選取該日並重繪月曆與當日派工。
+* @param {string} ds 日期字串 YYYY-MM-DD。
+* @returns {void}
+*/
+function calSelectDate(ds) {
+	const [y, m, d] = ds.split("-").map(Number);
+	calendarState.calSelected = new Date(y, m - 1, d);
+	_syncCalendarDateControls();
+	calRenderMonth();
+	calRenderDay();
+}
+/**
 * 依月份實際需要的完整週數繪製月曆，避免固定六週多顯示隔月日期。
 * @returns {void} 更新月曆格與桌面列數。
 */
@@ -4874,12 +4890,8 @@ function calRenderMonth() {
 		const dayOfWeek = new Date(y, m, d).getDay();
 		c.className = "cal-cell" + (ds === selStr ? " cal-selected" : "") + (isToday ? " cal-today" : "") + (dayOfWeek === 0 || dayOfWeek === 6 ? " cal-weekend-cell" : "");
 		c.innerHTML = `<span class="cal-day-num">${d}</span>`;
-		c.onclick = () => {
-			calendarState.calSelected = new Date(y, m, d);
-			_syncCalendarDateControls();
-			calRenderMonth();
-			calRenderDay();
-		};
+		c.dataset.action = "cal-select-date";
+		c.dataset.date = ds;
 		const evts = calendarState.calEvents.filter((e) => e.date === ds).sort((a, b) => (a.start_time || "99:99").localeCompare(b.start_time || "99:99"));
 		evts.slice(0, 2).forEach((e) => {
 			const t = document.createElement("span");
@@ -5561,6 +5573,9 @@ var delegate$5 = createActionDelegate("cal-", {
 			if (event.key === "Enter" || event.key === " ") el.click();
 		}
 	},
+	"cal-select-date": { click: function(el) {
+		calSelectDate(el.dataset.date);
+	} },
 	"cal-month": { click: function(el) {
 		calChangeMonth(Number(el.dataset.delta));
 	} },
@@ -6344,7 +6359,7 @@ function wprAddExistingPhotos(id, targetId) {
 	input.type = "file";
 	input.accept = "image/jpeg,image/png,image/webp";
 	input.multiple = true;
-	input.onchange = async function() {
+	input.addEventListener("change", async function() {
 		try {
 			var files = Array.from(input.files || []);
 			var report = await apiFetch("/api/work-progress/" + id);
@@ -6365,7 +6380,7 @@ function wprAddExistingPhotos(id, targetId) {
 		} catch (error) {
 			toast(error.message, "error");
 		}
-	};
+	});
 	input.click();
 }
 /**
@@ -8339,9 +8354,7 @@ function openPhotoLightbox(itemId) {
       <img src="${photoSrc(itemId, "preview")}" alt="品項照片大圖" decoding="async">
       <div class="lightbox-close">✕</div>
     </div>`;
-	overlay.onclick = function(event) {
-		if (!(event && event.target && event.target.tagName === "IMG")) closePhotoLightbox();
-	};
+	overlay.dataset.action = "photo-lightbox-close";
 	document.body.appendChild(overlay);
 	photoLightboxEl = overlay;
 }
@@ -8440,20 +8453,25 @@ async function deleteKitPhoto(kitId, itemId) {
 		toast("刪除失敗", "error");
 	}
 }
-var photoActions = createActionDelegate("photo-", { "photo-lightbox": {
-	click: function(el) {
-		openPhotoLightbox(Number(el.dataset.id));
-	},
-	error: function(el) {
-		if (el.dataset.fallback === "sibling") {
-			el.hidden = true;
-			el.nextElementSibling.hidden = false;
-		} else if (el.dataset.fallback === "hide") el.style.display = "none";
-	},
-	load: function(el) {
-		if (el.dataset.fallback === "sibling") el.nextElementSibling.hidden = true;
+var photoActions = createActionDelegate("photo-", {
+	"photo-lightbox-close": { click: function(el, event) {
+		if (event.target.tagName !== "IMG") closePhotoLightbox();
+	} },
+	"photo-lightbox": {
+		click: function(el) {
+			openPhotoLightbox(Number(el.dataset.id));
+		},
+		error: function(el) {
+			if (el.dataset.fallback === "sibling") {
+				el.hidden = true;
+				el.nextElementSibling.hidden = false;
+			} else if (el.dataset.fallback === "hide") el.style.display = "none";
+		},
+		load: function(el) {
+			if (el.dataset.fallback === "sibling") el.nextElementSibling.hidden = true;
+		}
 	}
-} });
+});
 var handlePhotoActionEvent = photoActions.handle;
 function initInventoryPhoto() {
 	photoActions.init();
@@ -12204,6 +12222,7 @@ var modals_exports = /* @__PURE__ */ __exportAll({
 	returnPrepared: () => returnPrepared,
 	returnStockout: () => returnStockout,
 	submitEditStockout: () => submitEditStockout,
+	submitKitPrepare: () => submitKitPrepare,
 	submitNonStockOut: () => submitNonStockOut,
 	submitNonStockPrepare: () => submitNonStockPrepare,
 	submitPrepare: () => submitPrepare,
@@ -12826,9 +12845,7 @@ function openKitPrepareModal(kitId, kitName) {
 	});
 	document.getElementById("kit-prepare-list").innerHTML = listHtml;
 	document.getElementById("kit-prepare-note").value = "";
-	document.getElementById("kit-prepare-submit").onclick = function() {
-		submitKitPrepare(kit.item_id);
-	};
+	document.getElementById("kit-prepare-submit").dataset.id = kit.item_id;
 	openModal("kit-prepare-modal");
 }
 async function submitKitPrepare(kitItemId) {
@@ -12983,6 +13000,9 @@ var delegate$1 = createActionDelegate("stockout-", {
 	} },
 	"stockout-submit-nonstock-prepare": { click: function() {
 		submitNonStockPrepare();
+	} },
+	"stockout-submit-kit-prepare": { click: function(el) {
+		submitKitPrepare(stockoutActionId(el));
 	} },
 	"stockout-submit-prepare": { click: function() {
 		submitPrepare();

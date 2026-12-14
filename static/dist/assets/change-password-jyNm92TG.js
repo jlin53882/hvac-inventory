@@ -172,6 +172,11 @@ function filterUnitSelect(input, selId) {
 	});
 	if (cur && [...sel.options].some((o) => o.value === cur)) sel.value = cur;
 }
+var quickAddHandlers = /* @__PURE__ */ new WeakMap();
+var runQuickAdd = function(el) {
+	const run = quickAddHandlers.get(el);
+	if (run) run();
+};
 function openUnitQuickAdd(sel, addBtn) {
 	if (!sel) {
 		console.error("[openUnitQuickAdd] select 不存在");
@@ -183,9 +188,11 @@ function openUnitQuickAdd(sel, addBtn) {
 	input.maxLength = 20;
 	const ok = document.createElement("button");
 	ok.textContent = "新增";
+	ok.dataset.action = "core-unit-confirm";
 	ok.className = "btn btn--primary btn--sm";
 	const cancel = document.createElement("button");
 	cancel.textContent = "取消";
+	cancel.dataset.action = "core-unit-cancel";
 	cancel.className = "btn btn--secondary btn--sm";
 	sel.style.display = "none";
 	if (addBtn) addBtn.style.display = "none";
@@ -194,7 +201,7 @@ function openUnitQuickAdd(sel, addBtn) {
 	box.append(input, ok, cancel);
 	wrap.appendChild(box);
 	input.focus();
-	ok.onclick = async () => {
+	const confirm = async () => {
 		const name = input.value.trim();
 		if (!name) return;
 		if (unitList.some((u) => u.name === name)) {
@@ -219,13 +226,17 @@ function openUnitQuickAdd(sel, addBtn) {
 			toast(e.message, "error");
 		}
 	};
-	cancel.onclick = () => {
+	const close = () => {
 		box.remove();
 		sel.style.display = "";
 		if (addBtn) addBtn.style.display = "";
 	};
+	quickAddHandlers.set(ok, confirm);
+	quickAddHandlers.set(cancel, close);
 }
 var unitDelegate = createActionDelegate("core-unit-", {
+	"core-unit-confirm": { click: runQuickAdd },
+	"core-unit-cancel": { click: runQuickAdd },
 	"core-unit-filter": { input: function(el) {
 		filterUnitSelect(el, el.dataset.target);
 	} },

@@ -274,7 +274,8 @@ export function wprAddExistingPhotos(id, targetId) {
   input.type = 'file';
   input.accept = 'image/jpeg,image/png,image/webp';
   input.multiple = true;
-  input.onchange = async function() {
+  // 這個 input 不會掛進 document，事件委派收不到，直接綁在節點上
+  input.addEventListener('change', async function() {
     try {
       var files = Array.from(input.files || []);
       var report = await apiFetch('/api/work-progress/' + id);
@@ -288,7 +289,7 @@ export function wprAddExistingPhotos(id, targetId) {
       toast('照片已新增', 'success');
       await wprReloadAndReopenDetail(id, 1, targetId);
     } catch (error) { toast(error.message, 'error'); }
-  };
+  });
   input.click();
 }
 /**

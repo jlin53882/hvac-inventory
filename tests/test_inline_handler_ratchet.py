@@ -71,17 +71,10 @@ def test_no_dynamic_inline_handler_attributes():
 
 # ---- DOM property handler（`el.onclick = …`）----
 # 不是 HTML 屬性，上面的 inline handler 守衛看不到；但事件架構已統一為 data-action + createActionDelegate，
-# 所以新的 property handler 一律不准，現有的只准減少。下列是尚未遷移、且各有用途的舊寫法（動態建立的一次性 DOM 節點 /
-# 只綁在單一元素上的事件），遷移後請從這裡刪掉。
+# 所以 property handler 一律不准（基準表保留為空；例外必須逐檔登記數量並註明原因，只准減少）。
+# 未掛進 document 的臨時節點（例如動態 file input）收不到委派事件，用 addEventListener。
 PROPERTY_HANDLER = re.compile(r"\.on(?:click|change|input|submit|keydown|keyup)\s*=(?!=)")
-PROPERTY_HANDLER_BASELINE = {
-    "static/js/core/units.js": 2,                        # 單位快速新增的臨時輸入框（確定 / 取消）
-    "static/js/features/calendar/view.js": 1,
-    "static/js/features/inventory/photo.js": 1,          # 照片大圖 overlay：點照片本身不關閉
-    "static/js/features/stockout/modals.js": 1,          # kit-prepare 送出鈕綁定當下的整組 id
-    "static/js/features/upload-list/upload-list.js": 1,  # 預覽 modal 的下載鈕
-    "static/js/features/work-progress/detail.js": 1,     # 動態 file input 的 change
-}
+PROPERTY_HANDLER_BASELINE = {}
 
 
 def _property_handler_counts() -> dict:

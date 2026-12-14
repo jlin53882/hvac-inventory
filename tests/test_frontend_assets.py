@@ -1480,6 +1480,14 @@ def test_kit_photo_identity_runtime_contract():
     assert "kit photo identity runtime contract passed" in result.stdout
 
 
+def test_property_handler_migration_runtime():
+    """原本用 el.onclick 綁定的按鈕改走事件委派後，實際執行確認行為不變。"""
+    script = Path(BASE_DIR) / "tests" / "property_handler_migration_runtime.test.js"
+    result = subprocess.run(["node", str(script)], capture_output=True, text=True, encoding="utf-8", check=False, timeout=30)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "property handler migration runtime: PASS" in result.stdout
+
+
 def test_kit_edit_rerenders_directly_after_save():
     """整組編輯成功後直接重繪整組，避免 loadData 的舊 render 覆蓋品牌/型號。"""
     js = read(KIT_MODAL_JS)
@@ -4339,6 +4347,8 @@ def test_data_actions_and_delegate_handlers_match():
         source = path.read_text(encoding="utf-8")
         markup |= set(re.findall(r'data-action=\\?"([a-z][a-z-]+)\\?"', source))
         handlers |= set(re.findall(r"^\s*'([a-z][a-z-]+)': \{", source, re.M))
+        # 用 DOM API 建立的節點以 el.dataset.action = '…' 指定
+        markup |= set(re.findall(r"\.dataset\.action = '([a-z][a-z-]+)'", source))
     # 只檢查由 createActionDelegate 管的前綴（其他既有的 data-action，例如零用金 pc-*，用自己的事件綁定）
     markup = {name for name in markup if name.startswith(DELEGATE_PREFIXES)}
     # pc-toggle-entry 有自己的 capture 階段 listener（petty-cash/page.js），不走 createActionDelegate
@@ -4693,7 +4703,7 @@ def test_kit_prepare_modal_has_note_field():
     html = read(INDEX)
     assert "kit-prepare-note" in html
     assert "kit-prepare-list" in html
-    assert "kit-prepare-submit" in html
+    assert 'id="kit-prepare-submit" data-action="stockout-submit-kit-prepare"' in html
 
 
 def test_kit_prepare_submit_sends_location():

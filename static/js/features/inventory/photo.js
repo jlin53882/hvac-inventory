@@ -210,7 +210,7 @@ export function openPhotoLightbox(itemId) {
       <div class="lightbox-close">✕</div>
     </div>`;
   // 點 ✕ 或空白處關閉；點到照片本身不關閉
-  overlay.onclick = function(event) { if (!(event && event.target && event.target.tagName === 'IMG')) closePhotoLightbox(); };
+  overlay.dataset.action = 'photo-lightbox-close';
   document.body.appendChild(overlay);
   photoLightboxEl = overlay;
 }
@@ -327,6 +327,8 @@ export async function deleteKitPhoto(kitId, itemId) {
 // 模組載入時要執行的副作用：由頁面 entry 依原本的載入順序呼叫（issue #39）
 // 照片放大的事件委派：各 feature 的縮圖只輸出 data-action="photo-lightbox" data-id，不必 import 或掛 window.Inventory
 const PHOTO_ACTIONS = {
+  // 大圖 overlay：點 ✕ 或空白處關閉，點到照片本身不關閉
+  'photo-lightbox-close': { click: function(el, event) { if (event.target.tagName !== 'IMG') closePhotoLightbox(); } },
   // 縮圖載入失敗時的備援（error / load 不冒泡，delegate 以 capture 接）：hide = 隱藏圖片；sibling = 換成同層的替代圖示
   'photo-lightbox': {
     click: function(el) { openPhotoLightbox(Number(el.dataset.id)); },
