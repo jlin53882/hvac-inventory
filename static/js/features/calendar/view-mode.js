@@ -31,3 +31,8 @@ export function calScrollListToSelected() {
     || document.getElementById('cal-list-view');
   if (target && typeof target.scrollIntoView === 'function') target.scrollIntoView({ block: 'start' });
 }
+
+/** 作廢進行中的搜尋請求（手機版回應可能晚於檢視切換，避免結果事後跳出來）。 */
+export function calInvalidateSearch() {
+  calendarState.calSearchGuard.next();
+}

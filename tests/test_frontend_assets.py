@@ -5629,3 +5629,9 @@ def test_html_pages_have_no_inline_script_for_strict_csp():
             assert "src=" in tag, f"{page.name} 有行內 script：{tag}"
         assert not re.search(r"<[^>]+\son[a-z]+\s*=", html, re.I), f"{page.name} 有 on* 行內事件屬性"
         assert "javascript:" not in html.lower(), f"{page.name} 有 javascript: URL"
+
+
+def test_wpr_time_text_shows_all_day():
+    """每日工作進度的時間文字：全天不可顯示「未指定時間」（codex 第 4 輪 #1）"""
+    js = read(js_modules("features/work-progress/format.js"))
+    assert "job.all_day || job.start_time === '全天'" in js and "return '全天'" in js

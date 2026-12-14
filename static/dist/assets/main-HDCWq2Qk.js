@@ -4558,6 +4558,7 @@ function calTeamSyncLabel(team) {
 //#endregion
 //#region static/js/features/calendar/view-mode.js
 var view_mode_exports = /* @__PURE__ */ __exportAll({
+	calInvalidateSearch: () => calInvalidateSearch,
 	calScrollListToSelected: () => calScrollListToSelected,
 	calSetView: () => calSetView
 });
@@ -4585,6 +4586,10 @@ function calSetView(view) {
 function calScrollListToSelected() {
 	const target = document.querySelector("#cal-list-view [data-selected=\"true\"]") || document.getElementById("cal-list-view");
 	if (target && typeof target.scrollIntoView === "function") target.scrollIntoView({ block: "start" });
+}
+/** 作廢進行中的搜尋請求（手機版回應可能晚於檢視切換，避免結果事後跳出來）。 */
+function calInvalidateSearch() {
+	calendarState.calSearchGuard.next();
 }
 //#endregion
 //#region static/js/features/calendar/search.js
@@ -5738,6 +5743,7 @@ var delegate$5 = createActionDelegate("cal-", {
 		calChangeMonth(Number(el.dataset.delta));
 	} },
 	"cal-view": { click: function(el) {
+		calInvalidateSearch();
 		if (calendarState.calSearchMode) calClearSearch();
 		calSetView(el.dataset.view);
 	} },
@@ -5838,6 +5844,7 @@ function wprMonth(dateValue) {
 * @returns {void} Function result.
 */
 function wprTimeText(job) {
+	if (job.all_day || job.start_time === "全天") return "全天";
 	return job.start_time && job.end_time ? esc(job.start_time) + "–" + esc(job.end_time) : "未指定時間";
 }
 /**

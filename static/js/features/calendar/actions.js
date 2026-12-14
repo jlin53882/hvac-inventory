@@ -7,7 +7,7 @@ import {
   calSubmitAppt, calToggleAllDay, closeCalModal,
 } from './appt-modal.js';
 import { calSearch } from './search.js';
-import { calSetView } from './view-mode.js';
+import { calInvalidateSearch, calSetView } from './view-mode.js';
 import { calendarState } from './state.js';
 import { calAddSvc, calDelSvc, calSetColor, calSetTab, calUpdSvc, calUpdSvcActive } from './settings-modal.js';
 import {
@@ -33,6 +33,8 @@ const CAL_ACTIONS = {
   'cal-month': { click: function(el) { calChangeMonth(Number(el.dataset.delta)); } },
   'cal-view': { click: function(el) {
     // 搜尋模式中手動切換檢視 = 結束搜尋（codex F06），避免結果與清單同時顯示
+    // 手機版搜尋回應可能還在途中（尚未設 calSearchMode）：一律作廢進行中的搜尋
+    calInvalidateSearch();
     if (calendarState.calSearchMode) calClearSearch();
     calSetView(el.dataset.view);
   } },

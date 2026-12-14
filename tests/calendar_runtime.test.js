@@ -331,7 +331,7 @@ async function assertCalendarLoad(context, state) {
   context.calendarState.calMonth = new Date(2026, 8, 1);
   context.calendarState.calSelected = new Date(2026, 8, 5);
   context.calendarState.calEvents = [
-    { id: 3, date: '2026-09-05', client_name: '全天客戶', service_name: '施工', start_time: '', end_time: '', all_day: true,
+    { id: 3, date: '2026-09-05', client_name: '甲客戶', service_name: '施工', start_time: '', end_time: '', all_day: true,
       address: '某地址', note: '', created_by_name: '管理員', created_at: '2026-09-01 02:00:00',
       assignees: [{ id: 1, name: '不該顯示的負責人' }], user_ids: [1] },
   ];

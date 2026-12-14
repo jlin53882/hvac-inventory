@@ -1820,6 +1820,19 @@ def test_update_without_all_day_field_keeps_existing_value(client):
     assert r.json()["all_day"] is True and r.json()["client_name"] == "改名"
 
 
+def test_strict_date_format_rejected(client):
+    """只接受 YYYY-MM-DD，且全天要算得出隔天（9999-12-31 同步會溢位）（codex 第 4 輪）"""
+    for bad in ("20260901", "2026-W51-1", "9999-12-31", "２０２６-０９-０１"):
+        r = client.post("/api/appointments", json=_appt_body(date=bad, all_day=True))
+        assert r.status_code == 400, bad
+
+
+def test_all_day_sorts_first_in_work_progress_export_order():
+    """工作進度匯出排序：「全天」排在定時之前（字串排序會讓它排最後）"""
+    from app.routes import work_progress as wp
+    assert "(r.start_time_snapshot='全天') DESC" in wp._EXPORT_ORDER
+
+
 def test_invalid_calendar_date_rejected(client):
     """2026-02-30 不是真實日期：新增與更新都要 400（codex F02）"""
     assert client.post("/api/appointments", json=_appt_body(date="2026-02-30")).status_code == 400

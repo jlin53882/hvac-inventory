@@ -27,6 +27,8 @@ export function wprMonth(dateValue) { return (dateValue || wprIsoDate()).slice(0
  * @returns {void} Function result.
  */
 export function wprTimeText(job) {
+  // 全天派工：行事曆端 all_day=true；回報快照則以 start_time='全天' 存放（結束時間為空）
+  if (job.all_day || job.start_time === '全天') return '全天';
   return job.start_time && job.end_time ? esc(job.start_time) + '–' + esc(job.end_time) : '未指定時間';
 }
 /**

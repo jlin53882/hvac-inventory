@@ -44,8 +44,11 @@ def _id_chunks(ids):
 def _check_date(date: str) -> None:
     """日期必須是真實存在的 YYYY-MM-DD（2026-12-14 codex F02：2026-02-30 曾可存入，全天同步時才爆）。"""
     try:
-        datetime.date.fromisoformat(date or "")
-    except ValueError:
+        if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", date or ""):
+            raise ValueError(date)
+        # 必須算得出隔天（全天事件的結束日），9999-12-31 會在同步時溢位
+        datetime.date.fromisoformat(date) + datetime.timedelta(days=1)
+    except (ValueError, OverflowError):
         raise HTTPException(400, "日期格式錯誤，請使用有效的 YYYY-MM-DD")
 
 
@@ -544,22 +547,18 @@ def create_appointment(body: AppointmentIn, user: dict = Depends(require_perm("c
 
 @router.put("/api/appointments/{appt_id}")
 def update_appointment(appt_id: int, body: AppointmentIn, user: dict = Depends(require_perm("cal-mgmt"))):
-    if body.all_day is None:
-        with db_session() as _c:
-            _r = _c.execute("SELECT all_day FROM appointments WHERE id=?", (appt_id,)).fetchone()
-        _normalize_all_day(body, bool(_r["all_day"]) if _r else False)
-    else:
-        _normalize_all_day(body)
-    _validate_time(body.start_time, body.end_time)
     if not body.client_name.strip():
         raise HTTPException(400, "請填客戶 / 案場")
     with db_session() as conn:
         try:
             # 2026-08-14 併發修復：BEGIN IMMEDIATE 必須是第一個語句——衝突檢查+寫入同一交易（TO-1）
             conn.execute("BEGIN IMMEDIATE")
-            row = conn.execute("SELECT id FROM appointments WHERE id=?", (appt_id,)).fetchone()
+            row = conn.execute("SELECT id, all_day FROM appointments WHERE id=?", (appt_id,)).fetchone()
             if row is None:
                 raise HTTPException(404, "行程不存在")
+            # 原值在交易內讀取（codex 第 4 輪）：未帶 all_day 的舊前端沿用原值
+            _normalize_all_day(body, bool(row["all_day"]))
+            _validate_time(body.start_time, body.end_time)
             _validate_users_for_update(conn, appt_id, body.user_ids)
             _validate_service_type(conn, body.service_type_id)  # 2026-08-12 補：防 FK 500
             conflict = _find_conflict(conn, body.user_ids, body.date, body.start_time, body.end_time,
