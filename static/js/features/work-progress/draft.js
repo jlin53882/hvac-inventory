@@ -3,7 +3,7 @@
 import { navigateToTab } from '../shell/navigation.js';
 import { wprClosePendingGallery } from './gallery.js';
 import { wprClearPendingFiles } from './pending-photos.js';
-import { wprRenderJobs } from './day.js';
+import { wprClearSelectedPhotoManage, wprRenderJobs } from './day.js';
 import { workProgressState } from './state.js';
 
 var wprBeforeUnloadInstalled = false;
@@ -108,6 +108,7 @@ function wprResetCreateDraft() {
   if (note) { note.value = ''; wprUpdateNoteCount(); }
   if (uploader) uploader.value = workProgressState.wprInitialUploaderName;
   workProgressState.wprSelectGuard.invalidate();
+  wprClearSelectedPhotoManage();
   workProgressState.wprCurrentReport = null;
   var area = document.getElementById('wpr-selected-area');
   if (area) { area.hidden = true; area.innerHTML = ''; }

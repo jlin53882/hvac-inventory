@@ -5892,6 +5892,7 @@ function wprHistoryCard(report) {
 //#region static/js/features/work-progress/day.js
 var day_exports = /* @__PURE__ */ __exportAll({
 	wprClearSavedSelection: () => wprClearSavedSelection,
+	wprClearSelectedPhotoManage: () => wprClearSelectedPhotoManage,
 	wprLoadDay: () => wprLoadDay,
 	wprRenderJobs: () => wprRenderJobs,
 	wprResetDayData: () => wprResetDayData
@@ -5906,6 +5907,10 @@ async function wprLoadDay() {
 	var dateValue = dateInput.value;
 	var token = workProgressState.wprDayGuard.next();
 	workProgressState.wprDayError = "";
+	if (!workProgressState.wprAppointments.length) {
+		workProgressState.wprDayLoading = true;
+		wprRenderJobs();
+	}
 	try {
 		var jobs = await apiFetch("/api/appointments?date=" + encodeURIComponent(dateValue));
 		if (!workProgressState.wprDayGuard.isCurrent(token)) return;
@@ -5928,11 +5933,21 @@ async function wprLoadDay() {
 	}
 }
 /**
+* Forget photo-management selections made inside the create dialog's selected-report panel.
+* @returns {void} Function result.
+*/
+function wprClearSelectedPhotoManage() {
+	wprClearPhotoManageStates(function(targetId) {
+		return targetId.indexOf("wpr-selected-report-detail-") === 0;
+	});
+}
+/**
 * Drop the previous day's jobs, reports and selection so a stale list can never be picked or saved on a new date.
 * @returns {void} Function result.
 */
 function wprResetDayData() {
 	workProgressState.wprSelectGuard.invalidate();
+	wprClearSelectedPhotoManage();
 	workProgressState.wprAppointments = [];
 	workProgressState.wprReportsByAppointment = {};
 	workProgressState.wprCurrentReport = null;
@@ -5956,8 +5971,9 @@ function wprResetDayData() {
 */
 function wprClearSavedSelection() {
 	var current = workProgressState.wprCurrentReport;
-	if (!current || !workProgressState.wprReportsByAppointment[current.appointment_id]) return;
+	if (!current || !current.id) return;
 	workProgressState.wprSelectGuard.invalidate();
+	wprClearSelectedPhotoManage();
 	workProgressState.wprCurrentReport = null;
 	var area = document.getElementById("wpr-selected-area");
 	if (area) {
@@ -6943,6 +6959,7 @@ function wprResetCreateDraft() {
 	}
 	if (uploader) uploader.value = workProgressState.wprInitialUploaderName;
 	workProgressState.wprSelectGuard.invalidate();
+	wprClearSelectedPhotoManage();
 	workProgressState.wprCurrentReport = null;
 	var area = document.getElementById("wpr-selected-area");
 	if (area) {

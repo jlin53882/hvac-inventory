@@ -141,7 +141,8 @@ function testKeyboardCannotBypassUploadLock() {
 
 function testReopeningDropsSavedSelectionButKeepsDraft() {
   const h = createHarness();
-  seedPreviousDay(h); // 目前選的工作已有回報
+  seedPreviousDay(h);
+  h.state.wprCurrentReport = { id: 9, appointment_id: 1 }; // 目前選的是已儲存的回報
   h.sandbox.wprOpenCreate();
   assert.strictEqual(h.state.wprCurrentReport, null);
   const draft = createHarness();
@@ -149,6 +150,18 @@ function testReopeningDropsSavedSelectionButKeepsDraft() {
   draft.state.wprReportsByAppointment = {};
   draft.sandbox.wprOpenCreate();
   assert.notStrictEqual(draft.state.wprCurrentReport, null, '真正的草稿選取不可被清掉');
+}
+
+function testSavedSelectionIsDetectedByReportIdEvenAfterDelete() {
+  const h = createHarness();
+  seedPreviousDay(h);
+  h.state.wprCurrentReport = { id: 9, appointment_id: 1 };
+  h.state.wprReportsByAppointment = {}; // 該回報已從歷史刪除
+  const key = '9:wpr-selected-report-detail-9';
+  h.state.wprPhotoManageStates[key] = { manage: true, selected: { a: true }, deleting: false };
+  h.sandbox.wprOpenCreate();
+  assert.strictEqual(h.state.wprCurrentReport, null);
+  assert.strictEqual(h.state.wprPhotoManageStates[key], undefined, '清選取時要一併清照片管理勾選');
 }
 
 function testLoadingStateIsNotShownAsEmptyDay() {
@@ -163,6 +176,7 @@ Promise.resolve()
   .then(testEscapeClosesOnlyTopmostLayer)
   .then(testKeyboardCannotBypassUploadLock)
   .then(testReopeningDropsSavedSelectionButKeepsDraft)
+  .then(testSavedSelectionIsDetectedByReportIdEvenAfterDelete)
   .then(testLoadingStateIsNotShownAsEmptyDay)
   .then(testResetDayDataDropsStaleJobsAndSelection)
   .then(testSubmitRejectsJobFromAnotherDay)

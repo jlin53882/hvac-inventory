@@ -3,7 +3,7 @@
 import { apiFetch } from '../../core/api-client.js';
 import { esc } from '../../core/utils.js';
 import { wprTimeText } from './format.js';
-import { workProgressState } from './state.js';
+import { wprClearPhotoManageStates, workProgressState } from './state.js';
 
 /**
  * Load appointments and existing reports for the selected work date.
@@ -15,6 +15,7 @@ export async function wprLoadDay() {
   var dateValue = dateInput.value;
   var token = workProgressState.wprDayGuard.next();
   workProgressState.wprDayError = '';
+  if (!workProgressState.wprAppointments.length) { workProgressState.wprDayLoading = true; wprRenderJobs(); }
   try {
     var jobs = await apiFetch('/api/appointments?date=' + encodeURIComponent(dateValue));
     if (!workProgressState.wprDayGuard.isCurrent(token)) return;
@@ -35,11 +36,19 @@ export async function wprLoadDay() {
   }
 }
 /**
+ * Forget photo-management selections made inside the create dialog's selected-report panel.
+ * @returns {void} Function result.
+ */
+export function wprClearSelectedPhotoManage() {
+  wprClearPhotoManageStates(function(targetId) { return targetId.indexOf('wpr-selected-report-detail-') === 0; });
+}
+/**
  * Drop the previous day's jobs, reports and selection so a stale list can never be picked or saved on a new date.
  * @returns {void} Function result.
  */
 export function wprResetDayData() {
   workProgressState.wprSelectGuard.invalidate();
+  wprClearSelectedPhotoManage();
   workProgressState.wprAppointments = [];
   workProgressState.wprReportsByAppointment = {};
   workProgressState.wprCurrentReport = null;
@@ -60,8 +69,9 @@ export function wprResetDayData() {
  */
 export function wprClearSavedSelection() {
   var current = workProgressState.wprCurrentReport;
-  if (!current || !workProgressState.wprReportsByAppointment[current.appointment_id]) return;
+  if (!current || !current.id) return;
   workProgressState.wprSelectGuard.invalidate();
+  wprClearSelectedPhotoManage();
   workProgressState.wprCurrentReport = null;
   var area = document.getElementById('wpr-selected-area');
   if (area) { area.hidden = true; area.innerHTML = ''; }
