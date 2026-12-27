@@ -92,18 +92,33 @@ def test_save_bar_hides_on_other_tabs(page, live_server):
 
 
 @pytest.mark.parametrize("width", [320, 390])
-def test_long_quantities_do_not_squeeze_mobile_name(page, live_server, viewport, width):
-    """手機：長的帶分數調整後，品名欄仍有寬度且卡片內容不溢出。"""
+@pytest.mark.parametrize("unit,qty,delta,expected", [
+    ("米", 1234.125, "0.25", ["1234.125", "1234.375"]),
+    ("罐", 1234.125, "1/4", ["1234 1/8", "1234 3/8"]),
+    ("個", 123456, None, ["123456", "123457"]),
+])
+def test_long_quantities_do_not_squeeze_mobile_name(page, live_server, viewport, width, unit, qty, delta, expected):
+    """手機：長小數 / 帶分數 / 大整數經正常操作調整後，數字完整、不蓋到按鈕，品名欄仍有寬度。"""
     if viewport[0] != "mobile":
         pytest.skip("只檢查手機卡片")
-    page.set_viewport_size({"width": width, "height": 844})
-    item_id = _open_with_pending(page, live_server, "card")
-    page.evaluate("""id => { const v = document.querySelector(`.qty-value[data-id="${id}"]`);
-        v.querySelector('.qty-original').textContent = '1234 1/8'; v.childNodes[1].textContent = ' 1234 3/8'; }""", item_id)
-    result = page.evaluate("""() => { const card = document.querySelector('.m-card.is-pending');
-        const plain = document.querySelector('.m-card:not(.is-pending) .info').getBoundingClientRect().width;
-        const plus = card.querySelector('.qty-plus').getBoundingClientRect(), value = card.querySelector('.qty-value');
-        return { lost: plain - card.querySelector('.info').getBoundingClientRect().width,
-                 fits: plus.right <= card.getBoundingClientRect().right && value.scrollWidth <= value.clientWidth }; }""")
-    assert result["fits"]
-    assert result["lost"] <= 24
+    item_id = live_server.api("POST", "/api/items", {
+        "name": "長數量測試", "brand": "測試", "code": "LONG", "site": "office", "unit": unit,
+        "category": "耗材", "low_stock": 0, "stocks": [{"location": "Z櫃-9", "qty": qty, "note": ""}]})["id"]
+    try:
+        page.set_viewport_size({"width": width, "height": 844})
+        harness.open_tab(page, live_server, "inventory")
+        page.locator(f'.qty-plus[data-id="{item_id}"]').click()
+        if delta:
+            page.locator("#qtyd-input").fill(delta)
+            page.locator('[data-action="inventory-qty-submit"]').click()
+        page.wait_for_selector(".m-card.is-pending .qty-original")
+        result = page.evaluate("""() => { const card = document.querySelector('.m-card.is-pending');
+            const plain = document.querySelector('.m-card:not(.is-pending) .info').getBoundingClientRect().width;
+            const plus = card.querySelector('.qty-plus').getBoundingClientRect(), value = card.querySelector('.qty-value');
+            return { text: value.textContent, lost: plain - card.querySelector('.info').getBoundingClientRect().width,
+                     fits: plus.right <= card.getBoundingClientRect().right && value.scrollWidth <= value.clientWidth }; }""")
+        assert all(number in result["text"] for number in expected), result
+        assert result["fits"], result
+        assert result["lost"] <= 24, result
+    finally:
+        live_server.api("DELETE", f"/api/items/{item_id}")
