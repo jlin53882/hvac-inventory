@@ -836,14 +836,14 @@ def test_calendar_fallback_sync_label_reports_result():
 
 
 def test_install_more_and_unspecified_use_distinct_colors():
-    """2026-12-27 James：安裝、「+N 筆」、未指定（灰）三者顏色都不同，也不和其他服務項目撞色。"""
+    """2026-12-27 James：安裝、「+N 筆」、未指定（灰）三者顏色都不同，也不和其他服務項目撞色（安裝不用紅色系：公司紅色代表休假）。"""
     import re
     css = (Path(BASE_DIR) / "static/css/4-pages/calendar.css").read_text(encoding="utf-8")
     fmt = _calendar_dir_text("format.js")
-    assert "'安裝': 'pink'" in fmt and "|| 'slate'" in fmt
+    assert "'安裝': 'cyan'" in fmt and "|| 'slate'" in fmt
     solids = dict(re.findall(r"\.cal-service-(\w+) \{[^}]*--cal-service-solid: var\((--[\w-]+)\)", css))
     assert solids["slate"] == "--c-muted"                     # 未指定維持灰色
-    assert set(solids) == {"blue", "green", "amber", "purple", "pink", "slate"}
+    assert set(solids) == {"blue", "green", "amber", "purple", "cyan", "slate"}
     more = re.search(r"\.cal-evt-more \{ background: var\((--[\w-]+)\)", css).group(1)
     tokens = dict(re.findall(r"(--c-[\w-]+): (#\w+);", (Path(BASE_DIR) / "static/css/0-tokens/tokens.css").read_text(encoding="utf-8")))
     colors = [tokens[name] for name in [*solids.values(), more]]

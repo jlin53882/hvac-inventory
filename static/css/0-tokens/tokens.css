@@ -55,12 +55,12 @@
     --c-prepare-soft: #f5f3ff;
     --c-prepare-border: #a78bfa;
     /* 已領出（流程色） */
-    /* 行事曆專用：「安裝」派工色、月曆格「+N 筆」色（與各服務色、未指定的灰色都不同） */
-    --c-install: #be185d;
-    --c-install-soft: #fdf2f8;
-    --c-more: #155e75;
-    --c-more-soft: #cffafe;
-    --c-more-border: #67e8f9;
+    /* 行事曆專用：「安裝」派工色、月曆格「+N 筆」色（與各服務色、未指定的灰色都不同；不用紅色系，公司紅色代表休假） */
+    --c-install: #0891b2;
+    --c-install-soft: #ecfeff;
+    --c-more: #713f12;
+    --c-more-soft: #fef9c3;
+    --c-more-border: #facc15;
 
     --c-out: #b45309;
     --c-out-solid: #f59e0b;

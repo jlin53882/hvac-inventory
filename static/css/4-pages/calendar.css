@@ -238,7 +238,7 @@
 [data-page="calendar"] .cal-service-green { --cal-service-bg: var(--c-success-soft); --cal-service-text: var(--c-success); --cal-service-solid: var(--c-success); }
 [data-page="calendar"] .cal-service-amber { --cal-service-bg: var(--c-warning-soft); --cal-service-text: var(--c-warning); --cal-service-solid: var(--c-warning); }
 [data-page="calendar"] .cal-service-purple { --cal-service-bg: var(--c-prepare-soft); --cal-service-text: var(--c-prepare-solid); --cal-service-solid: var(--c-prepare-solid); }
-[data-page="calendar"] .cal-service-pink { --cal-service-bg: var(--c-install-soft); --cal-service-text: var(--c-install); --cal-service-solid: var(--c-install); }
+[data-page="calendar"] .cal-service-cyan { --cal-service-bg: var(--c-install-soft); --cal-service-text: var(--c-install); --cal-service-solid: var(--c-install); }
 [data-page="calendar"] .cal-service-slate { --cal-service-bg: var(--c-surface-2); --cal-service-text: var(--c-text-2); --cal-service-solid: var(--c-muted); }
 
 [data-page="calendar"] .cal-evt[class*="cal-service-"] { background: var(--cal-service-solid); color: var(--c-white); }
