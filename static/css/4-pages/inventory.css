@@ -775,4 +775,12 @@
 [data-page="inventory"] .qty-value.is-readonly { cursor: default; }
 [data-page="inventory"] .modal-item-from { color: var(--c-text-subtle); }
 [data-page="inventory"] .modal-item-to { color: var(--c-primary); }
+
+/* 未儲存的數量調整：品項左緣標示、調整前數量刪除線；底部操作列開啟時預留空間，最後一項不會被蓋住 */
+[data-page="inventory"] .item-card.is-pending, [data-page="inventory"] .m-card.is-pending, [data-page="inventory"] .tbl-wrap tr.is-pending td:first-child { box-shadow: inset 4px 0 0 var(--c-primary); }
+[data-page="inventory"] .qty-original { color: var(--c-muted); font-size: var(--fs-13); font-weight: var(--fw-regular); }
+[data-page="inventory"] .inventory-content .is-pending .qty-control .qty-value { width: auto; min-width: 40px; padding: 0 4px; white-space: nowrap; }
+[data-page="inventory"] .tbl-wrap .is-pending .col-qty { white-space: nowrap; }
+[data-page="inventory"]:has(.save-bar.is-open) .content.inventory-content { padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px)); }
+[data-page="inventory"]:has(.batch-bar.is-open) .content.inventory-content { padding-bottom: calc(140px + env(safe-area-inset-bottom, 0px)); }
 }

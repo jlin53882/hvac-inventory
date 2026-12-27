@@ -6,7 +6,7 @@ import { createActionDelegate } from '../../core/actions.js';
 import { changeInventoryPage } from '../shell/data-refresh.js';
 import { closeInventoryActionMenus, closeMoreActions, deleteItem, openInventoryActionMenu, openItemSheet, toggleMoreActions } from './actions.js';
 import { addAddStockRow, openAddModal, removeAddStockRow, submitAdd } from './add-modal.js';
-import { changeQty, quickSet, saveAll } from './adjust.js';
+import { changeQty, discardAll, quickSet, saveAll } from './adjust.js';
 import { cancelBatch, closeBatchConfirm, selectAllStocks, showBatchConfirm, submitBatchLocation, toggleBatchMode, toggleStockSelect } from './batch-location.js';
 import { addEditStockRow, deleteEditStockRow, goEditSimilar, openEditModal, submitEdit } from './edit-modal.js';
 import { closeInventoryExportDialog, openInventoryExportDialog, submitInventoryExport, syncInventoryExportAllSites, toggleInventoryExportSites } from './export-dialog.js';
@@ -50,6 +50,7 @@ const INVENTORY_ACTIONS = {
   'inventory-filter-collapse': { click: function(el) { toggleFilterCollapse(el.dataset.chips, el.dataset.toggle); } },
   'inventory-status-backdrop': { click: function(el, event) { if (event.target === el) closeInventoryStatusModal(); } },
   'inventory-save-all': { click: function() { saveAll(); } },
+  'inventory-discard-all': { click: function() { discardAll(); } },
   'inventory-batch-cancel': { click: function() { cancelBatch(); } },
   'inventory-batch-confirm-open': { click: function() { showBatchConfirm(); } },
   'inventory-batch-confirm-close': { click: function() { closeBatchConfirm(); } },

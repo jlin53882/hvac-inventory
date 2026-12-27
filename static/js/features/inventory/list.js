@@ -1,10 +1,10 @@
 // 庫存管理系統 - 庫存頁渲染（v8 拆分）
 
-import { buildLocHTML, buildNoteHTML, buildQtyControl, buildThumb, mobileCardShell, photoSrc } from '../../components/card.js';
+import { buildLocHTML, buildNoteHTML, buildQtyControl, buildQtyOriginal, buildThumb, mobileCardShell, photoSrc } from '../../components/card.js';
 import { isMobileView } from '../../core/bottomsheet.js';
 import { loadDestinations } from '../../core/data.js';
 import { Qty } from '../../core/qty.js';
-import { appState } from '../../core/state.js';
+import { appState, pending } from '../../core/state.js';
 import { getCurrentBrands, getCurrentCategories, getDestinationsLoadedSite, getInventoryLoadedSite } from '../../core/shared-read-model.js';
 import { getAllItems, getInventoryFacets, getInventoryMeta } from '../../core/inventory-read-model.js';
 import { inventoryState } from './state.js';
@@ -123,6 +123,11 @@ function renderInventoryToolbar(list, isViewer) {
   h += '</div>';
   return h;
 }
+// 有未儲存調整的品項加上標示 class（與儲存列「已修改 N 項」同一判定）
+function pendingClass(item) {
+  return pending[item.id] === undefined ? '' : ' is-pending';
+}
+
 function renderInventoryTable(list, isViewer, canStockout) {
   const byLoc = {};
   list.forEach(i => {
@@ -140,7 +145,9 @@ function renderInventoryTable(list, isViewer, canStockout) {
       const displayStr = Qty.format(display, Qty.unitTypeOf(i.unit));
       const isZero = status.isOutOfStock;
       const isLow = status.isLowStock;
-      const rowClass = isZero ? 'row-danger' : (isLow ? 'row-warn' : '');
+      const delta = display - Number(i.qty || 0);
+      const originalStr = Qty.format(i.qty || 0, Qty.unitTypeOf(i.unit));
+      const rowClass = (isZero ? 'row-danger' : (isLow ? 'row-warn' : '')) + pendingClass(i);
       const statusHTML = isZero ? '<span class="status-danger">⛔ 缺貨</span>' : (isLow ? '<span class="status-warn">⚠ 低庫存</span>' : '<span class="status-ok">✓ 正常</span>');
       const stocks = i.stocks && i.stocks.length ? i.stocks : [{location: i.location || '未標示', note: i.note || ''}];
       const locStr = stocks.map(s => esc(s.location)).join(', ');
@@ -150,7 +157,7 @@ function renderInventoryTable(list, isViewer, canStockout) {
       h += '<td class="photo-cell">' + photoHTML + '</td>';
       h += '<td class="col-name">' + esc(i.name) + (i.code ? '<br><small class="col-name-code">型號： ' + esc(i.code) + '</small>' : '') + '</td>';
       h += '<td>' + esc(i.brand) + '</td>';
-      h += '<td class="col-qty ' + (isZero ? 'is-out' : (isLow ? 'is-low' : 'is-ok')) + '">' + displayStr + '</td>';
+      h += '<td class="col-qty ' + (isZero ? 'is-out' : (isLow ? 'is-low' : 'is-ok')) + '">' + buildQtyOriginal(originalStr, delta) + displayStr + '</td>';
       h += '<td>' + esc(i.unit) + '</td>';
       h += '<td class="col-loc">' + locStr + '</td>';
       const preparedHTML = status.prepared > 0 ? '<br><span class="m-tag green">待領出 ' + esc(Qty.format(status.prepared, Qty.unitTypeOf(i.unit))) + '</span>' : '';
@@ -198,7 +205,8 @@ function renderInventoryCard(list, isViewer, canStockout, isM) {
       const isZero = status.isOutOfStock;
       const isLow = status.isLowStock;
       const delta = display - Number(i.qty || 0);
-      const cardClass = isZero ? 'item-card danger' : (isLow ? 'item-card warn' : 'item-card');
+      const originalStr = Qty.format(i.qty || 0, Qty.unitTypeOf(i.unit));
+      const cardClass = (isZero ? 'item-card danger' : (isLow ? 'item-card warn' : 'item-card')) + pendingClass(i);
       const prepared = i.prepared_qty || 0;
       const statusBadge = isZero ? '<span class="inventory-card-status status-out">⛔ 缺貨</span>' : (isLow ? '<span class="inventory-card-status status-low">⚠ 低庫存</span>' : '');
       if (isM) {
@@ -208,7 +216,7 @@ function renderInventoryCard(list, isViewer, canStockout, isM) {
         h += mobileCardShell({
           reverted: false,
           // 手機外框不可再掛 desktop .item-card：該 class 是 flex row，會把底部 actions 擠到右側。
-          cardClass: isZero ? 'danger' : (isLow ? 'warn' : ''),
+          cardClass: (isZero ? 'danger' : (isLow ? 'warn' : '')) + pendingClass(i),
           moreBtnHTML: isViewer ? '' : '<button class="more-btn" data-action="inventory-item-sheet" data-id="' + i.id + '">⋯</button>',
           checkboxHTML: inventoryState.batchMode ? '<input type="checkbox" class="stock-checkbox" ' + (selectedStockIds.has(i.stocks && i.stocks.length ? i.stocks[0].id : 0) ? 'checked' : '') + ' data-action="inventory-stock-select" data-key="item-' + i.id + '">' : '',
           thumb: buildThumb(i.id, i.has_photo, i.name, '📦', i.thumbnail_url),
@@ -216,7 +224,7 @@ function renderInventoryCard(list, isViewer, canStockout, isM) {
           subHTML: (prepared > 0 ? '<span class="m-tag green">待領出 ' + prepared + '</span> ' : '') + (i.code ? '<span class="inventory-mobile-model">型號： ' + esc(i.code) + '</span>' : ''),
           extraHTML: locStr,
           noteHTML: noteStr,
-          qtyHTML: buildQtyControl({id: i.id, display: displayStr, unit: i.unit, isZero, delta, viewer: isViewer}),
+          qtyHTML: buildQtyControl({id: i.id, display: displayStr, original: originalStr, unit: i.unit, isZero, delta, viewer: isViewer}),
           actionsHTML: buildInventoryStockoutActions(i, canStockout, true)
         });
       } else {
@@ -240,7 +248,7 @@ function renderInventoryCard(list, isViewer, canStockout, isM) {
         if (isViewer) {
           h += '<div class="qty-control"><div class="qty-value is-readonly" title="唯讀">' + displayStr + '<span class="unit"> ' + esc(i.unit) + '</span></div></div>';
         } else {
-          h += '<div class="qty-control"><button class="qty-btn qty-minus" data-action="inventory-qty-change" data-id="' + i.id + '" data-delta="-1"' + (isZero && delta <= 0 ? ' disabled' : '') + '>−</button><div class="qty-value" data-action="inventory-qty-quickset" data-id="' + i.id + '" title="點數字可輸入">' + displayStr + '<span class="unit"> ' + esc(i.unit) + '</span></div><button class="qty-btn qty-plus" data-action="inventory-qty-change" data-id="' + i.id + '" data-delta="1">+</button></div>';
+          h += '<div class="qty-control"><button class="qty-btn qty-minus" data-action="inventory-qty-change" data-id="' + i.id + '" data-delta="-1"' + (isZero && delta <= 0 ? ' disabled' : '') + '>−</button><div class="qty-value" data-action="inventory-qty-quickset" data-id="' + i.id + '" title="點數字可輸入">' + buildQtyOriginal(originalStr, delta) + displayStr + '<span class="unit"> ' + esc(i.unit) + '</span></div><button class="qty-btn qty-plus" data-action="inventory-qty-change" data-id="' + i.id + '" data-delta="1">+</button></div>';
         }
         h += '</div>';
       }

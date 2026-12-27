@@ -1910,6 +1910,7 @@ var card_exports = /* @__PURE__ */ __exportAll({
 	buildNoteHTML: () => buildNoteHTML,
 	buildQtyControl: () => buildQtyControl,
 	buildQtyNum: () => buildQtyNum,
+	buildQtyOriginal: () => buildQtyOriginal,
 	buildThumb: () => buildThumb,
 	mobileCardShell: () => mobileCardShell,
 	photoSrc: () => photoSrc
@@ -1952,12 +1953,15 @@ function buildNoteHTML(locs) {
 	const showLocationContext = list.length > 1;
 	return notes.map((s) => `<div class="item-note"><span class="item-note-label">${buildStockNoteLabelHTML(s, showLocationContext)}: </span><span class="item-note-text">${esc(s.note)}</span></div>`).join("");
 }
+function buildQtyOriginal(original, delta) {
+	return delta ? `<s class="qty-original" title="調整前">${esc(original)}</s> ` : "";
+}
 function buildQtyControl(opts) {
-	const { id, display, unit, isZero, delta, viewer } = opts;
+	const { id, display, original, unit, isZero, delta, viewer } = opts;
 	if (viewer) return `<div class="qty-num">${display}</div><div class="qty-unit">${esc(unit)}</div>`;
 	return `<div class="qty-control">
     <button class="qty-btn qty-minus" data-action="inventory-qty-change" data-id="${id}" data-delta="-1" ${isZero && delta <= 0 ? "disabled" : ""}>−</button>
-    <div class="qty-value" data-action="inventory-qty-quickset" data-id="${id}" title="點數字可輸入">${display}<span class="unit"> ${esc(unit)}</span></div>
+    <div class="qty-value" data-action="inventory-qty-quickset" data-id="${id}" title="點數字可輸入">${buildQtyOriginal(original, delta)}${display}<span class="unit"> ${esc(unit)}</span></div>
     <button class="qty-btn qty-plus" data-action="inventory-qty-change" data-id="${id}" data-delta="1">+</button>
   </div>`;
 }
@@ -10624,6 +10628,7 @@ function submitQtyDialog() {
 //#region static/js/features/inventory/adjust.js
 var adjust_exports = /* @__PURE__ */ __exportAll({
 	changeQty: () => changeQty,
+	discardAll: () => discardAll,
 	quickSet: () => quickSet,
 	saveAll: () => saveAll,
 	updateSaveBar: () => updateSaveBar
@@ -10638,7 +10643,9 @@ async function saveAll() {
 	if (!ids.length) return;
 	inventoryState.savingAll = true;
 	const button = document.getElementById("btn-save");
+	const discardButton = document.getElementById("btn-discard");
 	if (button) button.disabled = true;
+	if (discardButton) discardButton.disabled = true;
 	let ok = 0;
 	let fail = 0;
 	try {
@@ -10697,7 +10704,29 @@ async function saveAll() {
 	} finally {
 		inventoryState.savingAll = false;
 		if (button) button.disabled = false;
+		if (discardButton) discardButton.disabled = false;
 	}
+}
+/**
+* Drop every unsaved quantity adjustment after confirmation; saved stock is untouched.
+* @returns {void}
+*/
+function discardAll() {
+	if (inventoryState.savingAll) return;
+	const count = Object.keys(pending).length;
+	if (!count) return;
+	if (!confirm(`確定要放棄 ${count} 項未儲存的數量調整嗎？數量會回到調整前。`)) return;
+	[
+		pending,
+		pendingByStock,
+		INVENTORY_PENDING_ITEMS
+	].forEach(function(store) {
+		Object.keys(store).forEach(function(key) {
+			delete store[key];
+		});
+	});
+	renderInventoryView();
+	toast("已放棄未儲存的數量調整", "info");
 }
 /**
 * Queue a +/- adjustment while preventing new modal flows during a save batch.
@@ -10843,6 +10872,9 @@ function renderInventoryToolbar(list, isViewer) {
 	h += "</div>";
 	return h;
 }
+function pendingClass(item) {
+	return pending[item.id] === void 0 ? "" : " is-pending";
+}
 function renderInventoryTable(list, isViewer, canStockout) {
 	const byLoc = {};
 	list.forEach((i) => {
@@ -10860,7 +10892,9 @@ function renderInventoryTable(list, isViewer, canStockout) {
 			const displayStr = Qty.format(display, Qty.unitTypeOf(i.unit));
 			const isZero = status.isOutOfStock;
 			const isLow = status.isLowStock;
-			const rowClass = isZero ? "row-danger" : isLow ? "row-warn" : "";
+			const delta = display - Number(i.qty || 0);
+			const originalStr = Qty.format(i.qty || 0, Qty.unitTypeOf(i.unit));
+			const rowClass = (isZero ? "row-danger" : isLow ? "row-warn" : "") + pendingClass(i);
 			const statusHTML = isZero ? "<span class=\"status-danger\">⛔ 缺貨</span>" : isLow ? "<span class=\"status-warn\">⚠ 低庫存</span>" : "<span class=\"status-ok\">✓ 正常</span>";
 			const locStr = (i.stocks && i.stocks.length ? i.stocks : [{
 				location: i.location || "未標示",
@@ -10872,7 +10906,7 @@ function renderInventoryTable(list, isViewer, canStockout) {
 			h += "<td class=\"photo-cell\">" + photoHTML + "</td>";
 			h += "<td class=\"col-name\">" + esc(i.name) + (i.code ? "<br><small class=\"col-name-code\">型號： " + esc(i.code) + "</small>" : "") + "</td>";
 			h += "<td>" + esc(i.brand) + "</td>";
-			h += "<td class=\"col-qty " + (isZero ? "is-out" : isLow ? "is-low" : "is-ok") + "\">" + displayStr + "</td>";
+			h += "<td class=\"col-qty " + (isZero ? "is-out" : isLow ? "is-low" : "is-ok") + "\">" + buildQtyOriginal(originalStr, delta) + displayStr + "</td>";
 			h += "<td>" + esc(i.unit) + "</td>";
 			h += "<td class=\"col-loc\">" + locStr + "</td>";
 			const preparedHTML = status.prepared > 0 ? "<br><span class=\"m-tag green\">待領出 " + esc(Qty.format(status.prepared, Qty.unitTypeOf(i.unit))) + "</span>" : "";
@@ -10921,7 +10955,8 @@ function renderInventoryCard(list, isViewer, canStockout, isM) {
 			const isZero = status.isOutOfStock;
 			const isLow = status.isLowStock;
 			const delta = display - Number(i.qty || 0);
-			const cardClass = isZero ? "item-card danger" : isLow ? "item-card warn" : "item-card";
+			const originalStr = Qty.format(i.qty || 0, Qty.unitTypeOf(i.unit));
+			const cardClass = (isZero ? "item-card danger" : isLow ? "item-card warn" : "item-card") + pendingClass(i);
 			const prepared = i.prepared_qty || 0;
 			const statusBadge = isZero ? "<span class=\"inventory-card-status status-out\">⛔ 缺貨</span>" : isLow ? "<span class=\"inventory-card-status status-low\">⚠ 低庫存</span>" : "";
 			if (isM) {
@@ -10933,7 +10968,7 @@ function renderInventoryCard(list, isViewer, canStockout, isM) {
 				const noteStr = buildNoteHTML(locs);
 				h += mobileCardShell({
 					reverted: false,
-					cardClass: isZero ? "danger" : isLow ? "warn" : "",
+					cardClass: (isZero ? "danger" : isLow ? "warn" : "") + pendingClass(i),
 					moreBtnHTML: isViewer ? "" : "<button class=\"more-btn\" data-action=\"inventory-item-sheet\" data-id=\"" + i.id + "\">⋯</button>",
 					checkboxHTML: inventoryState.batchMode ? "<input type=\"checkbox\" class=\"stock-checkbox\" " + (selectedStockIds.has(i.stocks && i.stocks.length ? i.stocks[0].id : 0) ? "checked" : "") + " data-action=\"inventory-stock-select\" data-key=\"item-" + i.id + "\">" : "",
 					thumb: buildThumb(i.id, i.has_photo, i.name, "📦", i.thumbnail_url),
@@ -10944,6 +10979,7 @@ function renderInventoryCard(list, isViewer, canStockout, isM) {
 					qtyHTML: buildQtyControl({
 						id: i.id,
 						display: displayStr,
+						original: originalStr,
 						unit: i.unit,
 						isZero,
 						delta,
@@ -10975,7 +11011,7 @@ function renderInventoryCard(list, isViewer, canStockout, isM) {
 				h += buildInventoryStockoutActions(i, canStockout, false);
 				if (!isViewer) h += "<div class=\"item-card-admin-actions\">" + buildInventoryItemActionMenu(i.id, isViewer) + "</div>";
 				if (isViewer) h += "<div class=\"qty-control\"><div class=\"qty-value is-readonly\" title=\"唯讀\">" + displayStr + "<span class=\"unit\"> " + esc(i.unit) + "</span></div></div>";
-				else h += "<div class=\"qty-control\"><button class=\"qty-btn qty-minus\" data-action=\"inventory-qty-change\" data-id=\"" + i.id + "\" data-delta=\"-1\"" + (isZero && delta <= 0 ? " disabled" : "") + ">−</button><div class=\"qty-value\" data-action=\"inventory-qty-quickset\" data-id=\"" + i.id + "\" title=\"點數字可輸入\">" + displayStr + "<span class=\"unit\"> " + esc(i.unit) + "</span></div><button class=\"qty-btn qty-plus\" data-action=\"inventory-qty-change\" data-id=\"" + i.id + "\" data-delta=\"1\">+</button></div>";
+				else h += "<div class=\"qty-control\"><button class=\"qty-btn qty-minus\" data-action=\"inventory-qty-change\" data-id=\"" + i.id + "\" data-delta=\"-1\"" + (isZero && delta <= 0 ? " disabled" : "") + ">−</button><div class=\"qty-value\" data-action=\"inventory-qty-quickset\" data-id=\"" + i.id + "\" title=\"點數字可輸入\">" + buildQtyOriginal(originalStr, delta) + displayStr + "<span class=\"unit\"> " + esc(i.unit) + "</span></div><button class=\"qty-btn qty-plus\" data-action=\"inventory-qty-change\" data-id=\"" + i.id + "\" data-delta=\"1\">+</button></div>";
 				h += "</div>";
 			}
 		});
@@ -12303,6 +12339,9 @@ var delegate$3 = createActionDelegate("inventory-", {
 	} },
 	"inventory-save-all": { click: function() {
 		saveAll();
+	} },
+	"inventory-discard-all": { click: function() {
+		discardAll();
 	} },
 	"inventory-batch-cancel": { click: function() {
 		cancelBatch();

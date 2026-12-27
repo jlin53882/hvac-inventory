@@ -208,6 +208,27 @@ loadModules(sandbox, 'features/inventory/qty-dialog.js');
   assert.deepEqual(inventoryRequests.map(request => request.url), ['/api/stocks/402/adjust']);
   assert.equal(inventoryRequests[0].body.delta, 0.5);
 
+  // 放棄：取消確認時保留、儲存中不可放棄、確認後清空三份暫存且不送出請求
+  inventoryRequests.length = 0;
+  sandbox.changeQty(2, 1);
+  sandbox.changeQty(1, 1);
+  sandbox.queueStockLocationAdjustment(1, 102);
+  sandbox.confirm = () => false;
+  sandbox.discardAll();
+  assert.equal(sandbox.pending['2'], 1, '取消確認時必須保留暫存調整');
+  let confirmMessage = '';
+  sandbox.confirm = message => { confirmMessage = message; return true; };
+  vm.runInContext('inventoryState.savingAll = true;', sandbox);
+  sandbox.discardAll();
+  assert.equal(sandbox.pending['2'], 1, '儲存中不得放棄');
+  assert.equal(confirmMessage, '');
+  vm.runInContext('inventoryState.savingAll = false;', sandbox);
+  sandbox.discardAll();
+  assert.match(confirmMessage, /2 項/);
+  assert.deepEqual([sandbox.pending, sandbox.pendingByStock, sandbox.INVENTORY_PENDING_ITEMS].map(store => Object.keys(store).length), [0, 0, 0]);
+  await sandbox.saveAll();
+  assert.deepEqual(inventoryRequests, [], '放棄後不得送出任何調整');
+
   const editBox = { innerHTML: '' };
   const editContext = {
     document: { getElementById: id => id === 'edit-stock-rows' ? editBox : null },
