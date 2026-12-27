@@ -55,6 +55,13 @@
     --c-prepare-soft: #f5f3ff;
     --c-prepare-border: #a78bfa;
     /* 已領出（流程色） */
+    /* 行事曆專用：「安裝」派工色、月曆格「+N 筆」色（與各服務色、未指定的灰色都不同） */
+    --c-install: #be185d;
+    --c-install-soft: #fdf2f8;
+    --c-more: #155e75;
+    --c-more-soft: #cffafe;
+    --c-more-border: #67e8f9;
+
     --c-out: #b45309;
     --c-out-solid: #f59e0b;
     --c-out-soft: #fffbeb;

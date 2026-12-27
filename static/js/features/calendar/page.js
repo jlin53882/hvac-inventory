@@ -59,8 +59,8 @@ export async function renderCalendar() {
       </div>
       <div class="cal-toolbar cal-toolbar-sub">
         <div class="cal-view-switch" role="group" aria-label="檢視方式">
-          <button type="button" class="btn btn--primary btn--sm btn-sm" data-action="cal-view" data-view="list" aria-pressed="true">清單</button>
           <button type="button" class="btn btn--secondary btn--sm btn-sm" data-action="cal-view" data-view="month" aria-pressed="false">月曆</button>
+          <button type="button" class="btn btn--primary btn--sm btn-sm" data-action="cal-view" data-view="list" aria-pressed="true">清單</button>
         </div>
         ${isViewer ? '' : '<button class="btn btn--export btn--sm cal-export-btn" id="cal-export-btn" data-action="cal-export">📤 匯出日報表</button>'}
       </div>

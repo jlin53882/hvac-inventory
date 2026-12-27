@@ -110,7 +110,7 @@
 [data-page="calendar"] .cal-evt { display: flex; flex-direction: row; align-items: center; gap: 4px; min-height: 22px; height: 22px; box-sizing: border-box; font-size: var(--fs-11); padding: 2px 6px; border-radius: var(--r-sm); margin-top: 2px; line-height: 1.25; overflow: hidden; color: var(--c-white); }
 [data-page="calendar"] .cal-evt .cal-evt-time { flex: 0 0 auto; font-weight: var(--fw-bold); font-size: var(--fs-11); opacity: .95; white-space: nowrap; }
 [data-page="calendar"] .cal-evt .cal-evt-body { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-[data-page="calendar"] .cal-evt-more { background: var(--c-muted); }
+[data-page="calendar"] .cal-evt-more { background: var(--c-more-soft); color: var(--c-more); border: 1px solid var(--c-more-border); font-weight: var(--fw-bold); }
 [data-page="calendar"] .cal-day-header { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; font-weight: var(--fw-bold); font-size: var(--fs-14); color: var(--c-primary); }
 [data-page="calendar"] .cal-timeline { position: relative; margin-left: 8px; padding-left: 14px; border-left: 3px solid var(--c-border-strong); }
 [data-page="calendar"] .cal-tl-row { position: relative; margin-bottom: 10px; }
@@ -238,6 +238,7 @@
 [data-page="calendar"] .cal-service-green { --cal-service-bg: var(--c-success-soft); --cal-service-text: var(--c-success); --cal-service-solid: var(--c-success); }
 [data-page="calendar"] .cal-service-amber { --cal-service-bg: var(--c-warning-soft); --cal-service-text: var(--c-warning); --cal-service-solid: var(--c-warning); }
 [data-page="calendar"] .cal-service-purple { --cal-service-bg: var(--c-prepare-soft); --cal-service-text: var(--c-prepare-solid); --cal-service-solid: var(--c-prepare-solid); }
+[data-page="calendar"] .cal-service-pink { --cal-service-bg: var(--c-install-soft); --cal-service-text: var(--c-install); --cal-service-solid: var(--c-install); }
 [data-page="calendar"] .cal-service-slate { --cal-service-bg: var(--c-surface-2); --cal-service-text: var(--c-text-2); --cal-service-solid: var(--c-muted); }
 
 [data-page="calendar"] .cal-evt[class*="cal-service-"] { background: var(--cal-service-solid); color: var(--c-white); }

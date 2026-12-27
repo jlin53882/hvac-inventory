@@ -788,6 +788,7 @@ def test_calendar_list_view_is_default_and_toolbar_order():
     nxt = page.index('data-action="cal-month" data-delta="1"')
     assert title < prev < today < nxt                         # 標題 → 上月 → 今天 → 下月
     assert 'data-action="cal-view" data-view="list"' in page and 'data-action="cal-view" data-view="month"' in page
+    assert page.index('data-view="month"') < page.index('data-view="list"')  # 月曆在左、清單在右（2026-12-27 James）
     assert 'id="cal-list-view"' in page and 'id="cal-main-grid" hidden' in page
     assert "calScrollListToSelected" in page                  # 開頁捲到今天
     # 右下角圓形「＋」與上方「＋ 新增派工」並存；匯出日報表移到共用工具列
@@ -832,3 +833,18 @@ def test_calendar_fallback_sync_label_reports_result():
     assert "export function calFallbackSyncLabel" in sync
     assert "已同步至 ${total} 個 Google 行事曆" in sync
     assert "export function calTeamSyncTone" in sync
+
+
+def test_install_more_and_unspecified_use_distinct_colors():
+    """2026-12-27 James：安裝、「+N 筆」、未指定（灰）三者顏色都不同，也不和其他服務項目撞色。"""
+    import re
+    css = (Path(BASE_DIR) / "static/css/4-pages/calendar.css").read_text(encoding="utf-8")
+    fmt = _calendar_dir_text("format.js")
+    assert "'安裝': 'pink'" in fmt and "|| 'slate'" in fmt
+    solids = dict(re.findall(r"\.cal-service-(\w+) \{[^}]*--cal-service-solid: var\((--[\w-]+)\)", css))
+    assert solids["slate"] == "--c-muted"                     # 未指定維持灰色
+    assert set(solids) == {"blue", "green", "amber", "purple", "pink", "slate"}
+    more = re.search(r"\.cal-evt-more \{ background: var\((--[\w-]+)\)", css).group(1)
+    tokens = dict(re.findall(r"(--c-[\w-]+): (#\w+);", (Path(BASE_DIR) / "static/css/0-tokens/tokens.css").read_text(encoding="utf-8")))
+    colors = [tokens[name] for name in [*solids.values(), more]]
+    assert len(set(colors)) == len(colors)

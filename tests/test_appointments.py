@@ -383,8 +383,43 @@ def test_export_daily_report(client):
     assert ws["B6"].value == "閃紅燈維護"            # 備註無前綴
     assert ws["B12"].value is None                 # 未使用區塊備註清空
     assert ws["B18"].value is None
-    assert ws.column_dimensions["B"].width == 8    # 時間欄依內容估算，並套用最小欄寬
     assert len(ws.merged_cells.ranges) >= 42       # 範本合併格保留
+
+
+def test_export_daily_report_font_and_column_layout(client):
+    """2026-12-27 James：第 2 列起全部 16pt；四個勾選欄同寬且只放得下 ✓；整張印成一頁"""
+    import openpyxl
+    client.post("/api/appointments", json=_appt_body(note="第一行\n第二行\n第三行"))
+    ws = openpyxl.load_workbook(io.BytesIO(client.get("/api/appointments/export?date=2026-08-12").content)).active
+    assert ws["A1"].font.sz == 22                  # 標題維持範本字級
+    # 合併格只有左上角會顯示文字；其餘格讀回時字型不具意義
+    merged = {(r, c) for rng in ws.merged_cells.ranges for r, c in rng.cells} - {
+        (rng.min_row, rng.min_col) for rng in ws.merged_cells.ranges}
+    sizes = {cell.font.sz for row in ws.iter_rows(min_row=2) for cell in row
+             if (cell.row, cell.column) not in merged}
+    assert sizes == {16}
+    width = {c: ws.column_dimensions[c].width for c in "ABCDEFGHIJK"}
+    assert {width[c] for c in "EGIK"} == {4}
+    assert len({width[c] for c in "DFHJ"}) == 1
+    # 16pt 全形字約佔 4 個欄寬單位：最長日期 15.5 字、交代內部事項： 7 字、工程師： 4 字都要放得下
+    assert sum(width[c] for c in "DEFGHIJK") >= 62
+    assert width["A"] + width["B"] >= 28
+    assert width["D"] + width["E"] >= 16
+    assert ws.row_dimensions[6].height >= 3 * 21   # 三行備註不被裁切
+    assert ws.sheet_properties.pageSetUpPr.fitToPage
+    assert (ws.page_setup.fitToWidth, ws.page_setup.fitToHeight) == (1, 1)
+
+
+def test_export_daily_report_long_text_wraps(client):
+    """客戶名太長改換行、長備註依折行數撐高；太長時不硬縮成一頁"""
+    import openpyxl
+    client.post("/api/appointments", json=_appt_body(client_name="長" * 30, note="備" * 600))
+    ws = openpyxl.load_workbook(io.BytesIO(client.get("/api/appointments/export?date=2026-08-12").content)).active
+    assert ws.column_dimensions["C"].width == 50
+    assert ws["C4"].alignment.wrap_text
+    assert ws.row_dimensions[4].height >= 3 * 21
+    assert ws.row_dimensions[6].height > 400
+    assert ws.page_setup.fitToHeight == 0
 
 
 def test_export_daily_report_construction_site_check_cols(client):
