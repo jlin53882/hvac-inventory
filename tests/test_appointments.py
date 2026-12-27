@@ -449,6 +449,9 @@ def test_export_daily_report_note_block_looks_same_in_other_apps():
     from app.services.report import build_daily_report
     buf, _ = build_daily_report("2026-12-27", [])
     ws = load_workbook(buf).active
+    # 空白日也套用新版面
+    assert ws["A3"].font.sz == 16 and ws.column_dimensions["E"].width == 4
+    assert ws.print_area == "'1227'!$A$1:$K$39" and ws.page_setup.fitToHeight == 1
     for first in (5, 12, 19, 26, 33):
         assert ws[f"A{first}"].value == "備\n註"
         assert ws[f"A{first}"].alignment.textRotation == 0 and ws[f"A{first}"].alignment.wrap_text

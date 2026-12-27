@@ -310,6 +310,19 @@ def test_calendar_scrolls_with_page(page, live_server):
     assert page.evaluate("document.documentElement.scrollHeight > window.innerHeight + 500")
     assert page.evaluate(visible_top, ".cal-list-day.is-today .cal-list-date") >= 0
 
+    # 換到沒有選取日的月份：從 1 號開始看，日期不被遮住；按「今天」回到今天
+    first_date = ".cal-list-day .cal-list-date"
+    for delta, title in (("1", "2026 年 10 月"), ("-1", "2026 年 9 月"), ("-1", "2026 年 8 月")):
+        page.locator(f'[data-action="cal-month"][data-delta="{delta}"]').evaluate("el => el.click()")
+        page.wait_for_function("t => document.getElementById('cal-month-title').innerText === t", arg=title)
+        page.wait_for_load_state("networkidle")
+        if title != "2026 年 9 月":
+            assert 0 <= page.evaluate(visible_top, first_date) <= 60, title
+    page.locator('[data-action="cal-today"]').evaluate("el => el.click()")
+    page.wait_for_selector(".cal-list-day.is-today")
+    page.wait_for_load_state("networkidle")
+    assert page.evaluate(visible_top, ".cal-list-day.is-today .cal-list-date") >= 0
+
     # 清單捲到最底再切月曆：看得到第一週，且整頁可捲到最後一週
     page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
     page.locator('[data-action="cal-view"][data-view="month"]').evaluate("el => el.click()")
