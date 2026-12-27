@@ -333,3 +333,66 @@ def test_alert_stats_and_kit_components_use_available_stock(client):
 
     [kit] = client.get("/api/kits?site=office").json()
     assert [(c["stock"], c["prepared_qty"]) for c in kit["components"]] == [(5, 5)]
+
+
+# ========== 非庫存品項待領出位置（2026-12-27） ==========
+
+class TestNonStockPreparedLocation:
+    def _prepared(self, client, item_id):
+        [row] = [i for i in client.get("/api/prepared?site=office").json() if i["id"] == item_id]
+        return row
+
+    def _create(self, client, **extra):
+        r = client.post("/api/prepare/nonstock", json={"name": "停止閥", "qty": 1, **extra})
+        assert r.status_code == 200, r.text
+        return r.json()["id"]
+
+    def test_create_and_edit_location(self, client):
+        """新增時填的位置顯示在清單；編輯可改、可清空；沒帶 location（舊前端）則保持原值"""
+        item_id = self._create(client, location="  倉庫 ", note="王先生案場")
+        row = self._prepared(client, item_id)
+        assert (row["location"], row["destination"]) == ("倉庫", "王先生案場")
+
+        r = client.patch(f"/api/prepared/{item_id}", json={"location": "正文6F"})
+        assert r.status_code == 200 and r.json()["location"] == "正文6F"
+        assert client.patch(f"/api/prepared/{item_id}", json={"prepared_qty": 2}).status_code == 200
+        row = self._prepared(client, item_id)
+        assert (row["location"], row["prepared_qty"], row["qty"]) == ("正文6F", 2, 0)
+
+        assert client.patch(f"/api/prepared/{item_id}", json={"location": ""}).json()["location"] == ""
+
+    def test_location_is_optional_and_limited(self, client):
+        assert self._prepared(client, self._create(client))["location"] == ""
+        r = client.post("/api/prepare/nonstock", json={"name": "太長", "qty": 1, "location": "長" * 101})
+        assert r.status_code == 422
+
+    def test_stock_item_keeps_stock_location(self, client):
+        """庫存品項不可從待領出改位置，清單仍顯示庫存位置"""
+        item = _add_item(client, name="庫存品", location="編號A", qty=5)
+        client.post(f"/api/items/{item['id']}/prepare", json={"qty": 1})
+        assert client.patch(f"/api/prepared/{item['id']}", json={"location": "別處"}).status_code == 400
+        assert self._prepared(client, item["id"])["location"] == "編號A"
+
+    def test_existing_database_upgrade_keeps_rows(self, client):
+        """升級前就存在的非庫存待領出：補欄位後資料不變、位置空白，之後可補填；重跑不會清掉已填位置"""
+        item_id = self._create(client, note="倉庫。正文6F")
+        conn = app_db.get_db()
+        try:
+            conn.execute("ALTER TABLE items DROP COLUMN prepared_location")
+            conn.commit()
+            before = [dict(r) for r in conn.execute("SELECT * FROM items ORDER BY id")]
+        finally:
+            conn.close()
+        app_db.init_db()
+        conn = app_db.get_db()
+        try:
+            after = [dict(r) for r in conn.execute("SELECT * FROM items ORDER BY id")]
+        finally:
+            conn.close()
+        assert after == [{**r, "prepared_location": ""} for r in before]
+        row = self._prepared(client, item_id)
+        assert (row["location"], row["destination"]) == ("", "倉庫。正文6F")
+
+        client.patch(f"/api/prepared/{item_id}", json={"location": "倉庫"})
+        app_db.init_db()
+        assert self._prepared(client, item_id)["location"] == "倉庫"

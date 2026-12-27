@@ -23,7 +23,7 @@ from fastapi import Depends, APIRouter, HTTPException, Query
 
 from app.database import db_session
 from app.models import InventorySiteQuery
-from app.models import NonStockDirectOutRequest, NonStockOutRequest, PrepareRequest, PreparedItemUpdate, PreparedOutRequest, StockOutRequest, StockoutReturnRepair, StockoutReturnRequest, StockoutReturnUpdate, StockoutUpdate
+from app.models import NonStockDirectOutRequest, NonStockPrepareRequest, PrepareRequest, PreparedItemUpdate, PreparedOutRequest, StockOutRequest, StockoutReturnRepair, StockoutReturnRequest, StockoutReturnUpdate, StockoutUpdate
 from app.services import movement_time
 from app.services.auth import require_perm
 from app.services.inventory_stock import assert_projected_inventory, chunked_ids
@@ -75,6 +75,8 @@ def _item_payload(conn, row, stocks=None) -> dict:
     d["total_qty"] = _canonical_qty(sum(s["qty"] for s in stocks))
     d["qty"] = d["total_qty"]
     d["location"] = stocks[0]["location"] if stocks else ""
+    if d["is_deleted"] and not d["site"]:
+        d["location"] = d["prepared_location"]  # 非庫存品項沒有位置庫存，改用待領出時填的位置
     d["note"] = stocks[0]["note"] if stocks else ""
     d["has_photo"] = has_photo(d["id"])  # 待領出/回傳清單顯示品項照片縮圖（與已領出一致）
     # 整組品項：回傳 BOM 子品項（待領出頁展開用）
@@ -580,7 +582,7 @@ def delete_stockout(movement_id: int):
 
 
 @router.post("/api/prepare/nonstock", dependencies=[Depends(require_perm("stockout"))])
-def prepare_nonstock(req: NonStockOutRequest):
+def prepare_nonstock(req: NonStockPrepareRequest):
     """新增「非庫存品項」的待領出（2026-08-13 家豪，比照 /api/stockout/nonstock）：建臨時品項（is_deleted=1）+ 標記 prepared_qty，不扣庫存"""
     qty = _positive_qty(req.qty, "數量")
     name = req.name.strip()
@@ -592,9 +594,9 @@ def prepare_nonstock(req: NonStockOutRequest):
         raise HTTPException(400, "品項名稱不能為空")
     with db_session() as conn:
         cur = conn.execute(
-            "INSERT INTO items (brand, code, name, prepared_qty, unit, low_stock, is_kit, site, is_deleted) "
-            "VALUES (?,?,?,?,?,0,0,'',1)",
-            (brand, code, name, qty, unit),
+            "INSERT INTO items (brand, code, name, prepared_qty, unit, low_stock, is_kit, site, is_deleted, prepared_location) "
+            "VALUES (?,?,?,?,?,0,0,'',1,?)",
+            (brand, code, name, qty, unit, req.location),
         )
         item_id = cur.lastrowid
         conn.execute(
@@ -766,6 +768,8 @@ def _check_prepared_update_allowed(row, upd, user) -> None:
     has_metadata = bool(_metadata_updates(upd))
     if row["is_kit"] and has_metadata:
         raise HTTPException(400, "整組主檔請至整組庫存頁編輯")
+    if upd.location is not None and not row["is_deleted"]:
+        raise HTTPException(400, "庫存品項的位置請至庫存頁編輯")
     if has_metadata and not row["is_deleted"] and not user.get("permissions", {}).get("item-mgmt"):
         raise HTTPException(403, "修改庫存品項主檔需要品項管理權限")
 
@@ -792,6 +796,8 @@ def _prepared_update_fields(conn, item_id, row, upd):
         fields[key] = normalized
     if upd.prepared_qty is not None:
         fields["prepared_qty"] = new_prepared
+    if upd.location is not None:
+        fields["prepared_location"] = upd.location
     return fields
 
 

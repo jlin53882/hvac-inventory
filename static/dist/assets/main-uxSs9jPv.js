@@ -12838,6 +12838,7 @@ function openNonStockPrepareModal() {
 	const nspUnitSearch = document.getElementById("nsp-unit-search");
 	if (nspUnitSearch) nspUnitSearch.value = "";
 	document.getElementById("nsp-qty").value = "";
+	document.getElementById("nsp-location").value = "";
 	document.getElementById("nsp-note").value = "";
 	renderPendingPhotoBox(NSP_PHOTO_PREFIX);
 	openModal("nonstock-prepare-modal");
@@ -12849,6 +12850,7 @@ async function submitNonStockPrepare() {
 	const code = document.getElementById("nsp-code").value.trim();
 	const unit = document.getElementById("nsp-unit").value.trim() || "個";
 	const qty = qtyInputOrToast("nsp-qty", unit);
+	const location = document.getElementById("nsp-location").value.trim();
 	const note = document.getElementById("nsp-note").value.trim();
 	if (!name) {
 		toast("請輸入品項名稱", "error");
@@ -12873,6 +12875,7 @@ async function submitNonStockPrepare() {
 				code,
 				unit,
 				qty,
+				location,
 				destination: "",
 				note
 			},
@@ -13244,6 +13247,8 @@ function openPreparedEditModal(id) {
 	document.getElementById("pe-dest").value = item.destination || "";
 	const photoRow = document.getElementById("pe-photo-row");
 	if (photoRow) photoRow.hidden = !isPreparedNonStock(item);
+	document.getElementById("pe-location-row").hidden = !isPreparedNonStock(item);
+	document.getElementById("pe-location").value = isPreparedNonStock(item) ? item.location || "" : "";
 	if (isPreparedNonStock(item)) {
 		onItemPhotoChange(PE_PHOTO_BOX, syncPreparedPhoto);
 		renderPhotoBox(item.id, Boolean(item.has_photo), PE_PHOTO_BOX);
@@ -13281,6 +13286,7 @@ async function submitPreparedEdit() {
 		payload.code = document.getElementById("pe-code").value.trim();
 		payload.unit = unit;
 	}
+	if (isPreparedNonStock(item)) payload.location = document.getElementById("pe-location").value.trim();
 	const btn = document.getElementById("prepared-edit-submit");
 	if (btn && btn.disabled) return;
 	if (btn) {
