@@ -72,7 +72,7 @@
 [data-page="calendar"] .cal-toolbar .cal-month-header { margin-bottom: 0; gap: 7px; justify-content: flex-end; }
 [data-page="calendar"] .cal-load-state:empty { display: none; }
 /* 清單檢視：左欄週幾／日期，右欄派工卡片（沒派工的日子顯示「當天沒有派工」） */
-[data-page="calendar"] .cal-list-view { min-width: 0; }
+[data-page="calendar"] .cal-list-view { min-width: 0; padding-bottom: 48px; }  /* 捲到底時，最後一筆的按鈕不被右下角「＋」蓋住 */
 [data-page="calendar"] .cal-list-day { display: flex; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--c-border); scroll-margin-top: var(--cal-sticky-bottom, 64px); }
 [data-page="calendar"] .cal-list-date { flex: 0 0 48px; width: 48px; text-align: center; color: var(--c-text); cursor: pointer; }
 [data-page="calendar"] .cal-list-date small { display: block; color: var(--c-muted); font-size: var(--fs-12); }
