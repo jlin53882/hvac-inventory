@@ -199,9 +199,8 @@ def test_calendar_desktop_dispatch_layout():
     css = read_css_all()
     js = read_calendar_js_all()
     assert "grid-template-columns: minmax(0, 1.65fr) minmax(380px, 1fr)" in css
-    assert "height: calc(100vh - 118px)" in css
+    assert "height: calc(100vh - 118px)" not in css          # 2026-12-27：整頁捲動，不再鎖高度
     assert "grid-template-rows: auto repeat(var(--cal-week-count), minmax(100px, 1fr))" in css
-    assert ".cal-month-card { overflow-y: auto; scrollbar-width: thin; }" in css
     assert "flex: 0 0 auto" in css
     assert "min-height: 22px; height: 22px" in css
     assert ".cal-month-card" in css and ".cal-day-card" in css
@@ -243,7 +242,7 @@ def test_calendar_desktop_cells_keep_room_for_events():
     """Regression: desktop month cells must not shrink below event content."""
     css = read_css_all()
     assert "grid-template-rows: auto repeat(var(--cal-week-count), minmax(100px, 1fr))" in css
-    assert ".cal-month-card { overflow-y: auto; scrollbar-width: thin; }" in css
+    assert ".cal-month-card { overflow-y: auto" not in css
     assert "flex: 0 0 auto" in css
     assert "min-height: 22px; height: 22px" in css
 
@@ -326,7 +325,6 @@ def test_calendar_search_uses_right_panel_mode():
     assert ".cal-day-card.cal-search-mode" in css
     assert ".cal-top-slot" not in css
     assert ".cal-search-top-slot { display: none; }" in css
-    assert "overflow-y: auto" in css
     assert "cal-search-panel-header" in css
     assert "cal-search-item" in css
 

@@ -9,25 +9,21 @@
     flex-direction: column;
     width: min(100%, 1600px);
     margin: 0 auto;
-    height: calc(100vh - 118px);
-    min-height: 620px;
     gap: 14px;
+    /* 固定工具列（月份、月曆／清單、匯出）貼在全站標頭下方；底緣 = 標頭 51 + 工具列 92，另留 7px */
+    --cal-header-height: 51px;
+    --cal-sticky-bottom: 150px;
   }
   [data-page="calendar"] .cal-main-grid {
     display: grid;
     grid-template-columns: minmax(0, 1.65fr) minmax(380px, 1fr);
     gap: 16px;
-    flex: 1;
-    min-height: 0;
+    align-items: start;
   }
-  [data-page="calendar"] .cal-month-card, [data-page="calendar"] .cal-day-card {
-    min-height: 0;
-    height: 100%;
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
-  }
-  [data-page="calendar"] .cal-month-card { overflow-y: auto; scrollbar-width: thin; }
+  /* 2026-12-27 James：整頁一起捲動，月曆、清單、當日明細都不再有自己的捲軸 */
+  [data-page="calendar"] .cal-month-card, [data-page="calendar"] .cal-day-card { display: flex; flex-direction: column; }
+  [data-page="calendar"] .cal-day-card { position: sticky; top: var(--cal-sticky-bottom); }
+  [data-page="calendar"] .cal-sticky-bar { position: sticky; top: var(--cal-header-height); z-index: var(--z-menu-row); padding: 7px 0; background: var(--c-surface-2); }
   [data-page="calendar"] .cal-month-card .cal-grid {
     flex: 0 0 auto;
     min-height: 0;
@@ -36,8 +32,6 @@
     grid-template-rows: auto repeat(var(--cal-week-count), minmax(100px, 1fr));
   }
   [data-page="calendar"] .cal-month-card .cal-cell { min-height: 0; overflow: hidden; }
-  [data-page="calendar"] .cal-day-card { overflow: auto; }
-  [data-page="calendar"] .cal-list-view { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
   [data-page="calendar"] .cal-page-header { align-items: flex-start; }
   [data-page="calendar"] .cal-header-filters { flex: 1 1 680px; min-width: 0; margin-left: auto; }
 }
@@ -69,7 +63,9 @@
 [data-page="calendar"] .cal-search-results { display: none; min-height: 0; flex: 1; overflow: hidden; color: var(--c-text-2); }
 [data-page="calendar"] .cal-main-grid .cal-card { padding: 16px; border-radius: var(--r-lg); box-shadow: 0 1px 2px rgba(15,23,42,.04); }
 /* 2026-12-14 改版：標題靠左、上月／今天／下月靠右；清單與月曆兩種檢視共用 */
+[data-page="calendar"] .cal-sticky-bar { display: flex; flex-direction: column; gap: 14px; }
 [data-page="calendar"] .cal-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+[data-page="calendar"] .cal-main-grid { scroll-margin-top: var(--cal-sticky-bottom, 64px); }
 [data-page="calendar"] .cal-main-grid[hidden], [data-page="calendar"] .cal-list-view[hidden] { display: none; }
 [data-page="calendar"] .cal-view-switch { display: inline-flex; gap: 6px; }
 [data-page="calendar"] .cal-toolbar-title { margin: 0; font-size: var(--fs-20); color: var(--c-text); white-space: nowrap; }
@@ -77,7 +73,7 @@
 [data-page="calendar"] .cal-load-state:empty { display: none; }
 /* 清單檢視：左欄週幾／日期，右欄派工卡片（沒派工的日子顯示「當天沒有派工」） */
 [data-page="calendar"] .cal-list-view { min-width: 0; }
-[data-page="calendar"] .cal-list-day { display: flex; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--c-border); scroll-margin-top: 64px; }
+[data-page="calendar"] .cal-list-day { display: flex; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--c-border); scroll-margin-top: var(--cal-sticky-bottom, 64px); }
 [data-page="calendar"] .cal-list-date { flex: 0 0 48px; width: 48px; text-align: center; color: var(--c-text); cursor: pointer; }
 [data-page="calendar"] .cal-list-date small { display: block; color: var(--c-muted); font-size: var(--fs-12); }
 [data-page="calendar"] .cal-list-date b { display: inline-grid; place-items: center; min-width: 36px; height: 36px; border-radius: 50%; font-size: var(--fs-20); line-height: 1; }
@@ -276,9 +272,8 @@
 
   [data-page="calendar"] .cal-kpi-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   [data-page="calendar"] .cal-search-panel-slot { display: contents; }
-  [data-page="calendar"] .cal-day-card.cal-search-mode { overflow: hidden; }
   [data-page="calendar"] .cal-day-card.cal-search-mode .cal-day-header, [data-page="calendar"] .cal-day-card.cal-search-mode #cal-day-list, [data-page="calendar"] .cal-day-card.cal-search-mode #cal-helper-panel { display: none; }
-  [data-page="calendar"] .cal-day-card.cal-search-mode .cal-search-panel-slot { display: flex; flex: 1; min-height: 0; overflow: hidden; }
+  [data-page="calendar"] .cal-day-card.cal-search-mode .cal-search-panel-slot { display: flex; }
   [data-page="calendar"] .cal-day-card.cal-search-mode #cal-search-results { display: flex; flex-direction: column; }
   [data-page="calendar"] .cal-search-panel-header { flex: 0 0 auto; padding: 4px 0 12px; border-bottom: 1px solid var(--c-border); }
   [data-page="calendar"] .cal-search-header-row { display: flex; align-items: center; gap: 8px; min-height: 28px; color: var(--c-text); font-size: var(--fs-14); }
@@ -287,7 +282,7 @@
   [data-page="calendar"] .cal-search-exit { margin-left: auto; }
   [data-page="calendar"] .cal-search-exit:hover, [data-page="calendar"] .cal-search-exit:focus-visible { outline: 2px solid color-mix(in srgb, var(--c-primary) 12%, transparent); }
   [data-page="calendar"] .cal-search-meta { margin-top: 4px; overflow: hidden; color: var(--c-muted); font-size: var(--fs-11); text-overflow: ellipsis; white-space: nowrap; }
-  [data-page="calendar"] .cal-search-list { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 2px 4px 0; scrollbar-width: thin; }
+  [data-page="calendar"] .cal-search-list { padding: 8px 2px 4px 0; }
   [data-page="calendar"] .cal-search-item { display: flex; gap: 12px; padding: 12px 8px; border-bottom: 1px solid var(--c-border); border-radius: var(--r-md); cursor: pointer; }
   [data-page="calendar"] .cal-search-item:hover, [data-page="calendar"] .cal-search-item:focus-visible { background: var(--c-white); outline: 2px solid color-mix(in srgb, var(--c-primary) 14%, transparent); outline-offset: -2px; }
   [data-page="calendar"] .cal-search-item-date { flex: 0 0 92px; display: flex; flex-direction: column; gap: 3px; color: var(--c-muted); font-size: var(--fs-11); }
