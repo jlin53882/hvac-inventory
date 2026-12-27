@@ -924,7 +924,8 @@ def _build_inventory_workbook(selected_sections, period_text, data: _InventoryEx
     listed_items, listed_positions, hidden_note = _hide_items(items, positions, hide)
     # 有品項被隱藏時，庫存總表不完整，其他工作表不可再用公式引用它彙總
     inventory_complete = "inventory" in selected_sections and bool(items) and not hidden_note
-    full_note = f"本表含全部品項（庫存總表與位置明細{hidden_note}）" if hidden_note and selected_sections & {"inventory", "positions"} else ""
+    listed_names = "與".join(name for key, name in (("inventory", "庫存總表"), ("positions", "位置明細")) if key in selected_sections)
+    full_note = f"本表含全部品項（{listed_names}{hidden_note}）" if hidden_note and listed_names else ""
     wb = _new_workbook()
     if "overview" in selected_sections:
         overview = wb.create_sheet("01 單一庫存－總覽")

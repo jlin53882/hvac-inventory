@@ -637,8 +637,32 @@ def test_export_without_hide_or_without_matches_keeps_full_formula_report(client
     assert "tblInventory" in book["01 單一庫存－總覽"]["B6"].value
 
 
+@pytest.mark.parametrize("listed, note", [
+    ("inventory", "本表含全部品項（庫存總表已隱藏 2 項（缺貨品項））"),
+    ("positions", "本表含全部品項（位置明細已隱藏 2 項（缺貨品項））"),
+    ("inventory,positions", "本表含全部品項（庫存總表與位置明細已隱藏 2 項（缺貨品項））"),
+])
+def test_export_full_sheets_note_names_only_exported_lists(client, listed, note):
+    _seed_hide_items(client)
+    book = export_book(client, sections=f"overview,{listed}", hide="out_of_stock")
+    assert book["01 單一庫存－總覽"]["A3"].value == note
+
+
+@pytest.mark.parametrize("params", [{}, {"hide": "out_of_stock"}])
+def test_export_overview_alone_shows_actual_totals(client, params):
+    """只匯出總覽時顯示實際數字（以前一律為 0），也沒有清單可註明隱藏。"""
+    _seed_hide_items(client)
+    overview = export_book(client, sections="overview", **params)["01 單一庫存－總覽"]
+    assert [overview.cell(row, 2).value for row in range(6, 12)] == [5, 12.3, 4.3, 8, 1, 2]
+    assert overview["A3"].value is None
+
+
 def test_export_hide_all_items_and_invalid_option(client):
-    add_item(client, name="零庫存品", code="H-ALL", qty=0)
+    item = add_item(client, name="零庫存品", code="H-ALL", qty=0)
+    full = export_book(client, sections="overview,inventory,alerts,stats", hide="out_of_stock")
+    assert [full["01 單一庫存－總覽"].cell(row, 2).value for row in range(6, 12)] == [1, 0, 0, 0, 0, 1]
+    assert [cell.value for cell in full["單一庫存－庫存警示"][6]][:2] == ["缺貨", item["id"]]
+    assert full["06 單一庫存－統計"].cell(6, 7).value == 1
     book = export_book(client, sections="inventory,positions", hide="out_of_stock")
     for sheet in book.worksheets:
         assert sheet.cell(6, 1).value == "目前沒有資料"
