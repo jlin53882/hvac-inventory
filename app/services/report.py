@@ -16,7 +16,7 @@ from pathlib import Path
 from types import MappingProxyType
 
 from openpyxl import load_workbook
-from openpyxl.styles import Alignment
+from openpyxl.styles import Alignment, Border, Side
 from openpyxl.utils import column_index_from_string
 
 from app.services.safety import excel_safe
@@ -37,6 +37,8 @@ BLOCKS = (
 )
 # 勾選 ✓ 所在欄（清空區塊時要清的資料格；欄位名 D/F/H/J 不動）
 CHECK_COLS = ("E", "G", "I", "K")
+# 地址／備註列：明確靠左；不寫水平對齊時，有些試算表程式會把合併格文字置中
+NOTE_ALIGNMENT = Alignment(horizontal="left", vertical="center", wrap_text=True)
 # 每個區塊「地址」下方可寫備註的列數
 NOTE_ROWS = 4
 
@@ -103,7 +105,33 @@ def _fill_note(ws, first_row: int, note: str, width: float) -> None:
             break
         ref = f"B{first_row + offset}"
         _fill_lines(ws, ref, chunk)
-        ws[ref].alignment = Alignment(wrap_text=True, vertical="top")
+
+
+def _normalize_merged_borders(ws) -> None:
+    """合併格的外框改記在各邊緣格。範本把右／下框線記在左上格，Excel 看不出差別，
+    但有些試算表程式會照畫，變成合併格中間多一條線。"""
+    for merged in ws.merged_cells.ranges:
+        border = ws.cell(merged.min_row, merged.min_col).border
+        none = Side()
+        for row in range(merged.min_row, merged.max_row + 1):
+            for col in range(merged.min_col, merged.max_col + 1):
+                ws.cell(row, col).border = Border(
+                    left=border.left if col == merged.min_col else none,
+                    right=border.right if col == merged.max_col else none,
+                    top=border.top if row == merged.min_row else none,
+                    bottom=border.bottom if row == merged.max_row else none,
+                )
+
+
+def _format_note_blocks(ws) -> None:
+    """每個備註區塊：五列都靠左；「備註」用換行直排，不用文字旋轉（部分程式不支援，會變回橫排）。"""
+    for b in BLOCKS:
+        first = int(b["note"][1:])
+        for row in range(first, first + 1 + NOTE_ROWS):
+            ws[f"B{row}"].alignment = NOTE_ALIGNMENT
+        label = ws[f"A{first}"]
+        label.value = "備\n註"
+        label.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
 
 
 def _apply_body_layout(ws, client_names: list) -> None:
@@ -164,8 +192,6 @@ def build_daily_report(date_str: str, day_events: list, engineers: list = None):
         elif e.get("service_name"):
             # 非固定四類（如自訂服務）→ 地點欄附註
             ws.cell(row=r, column=3).value = excel_safe(f"{e['client_name']}（{e['service_name']}）")
-        # 備註區採用合併儲存格；明確設定換行與頂端對齊，避免多行內容被範本列高裁切。
-        ws[b["note"]].alignment = Alignment(wrap_text=True, vertical="top")
         if e.get("address"):
             ws[b["note"]].value = excel_safe("地址：" + e["address"])
 
@@ -173,10 +199,12 @@ def build_daily_report(date_str: str, day_events: list, engineers: list = None):
     filled = BLOCKS[:min(len(day_events), len(BLOCKS))]
     _apply_body_layout(ws, [str(ws[f"C{b['data']}"].value) for b in filled])
     client_width = ws.column_dimensions["C"].width
+    _format_note_blocks(ws)
+    _normalize_merged_borders(ws)
     note_width = client_width + sum(w for col, w in COLUMN_WIDTHS.items() if col != "A")
     for b, e in zip(filled, day_events):
         client = ws[f"C{b['data']}"]
-        client.alignment = Alignment(horizontal=client.alignment.horizontal, vertical="center", wrap_text=True)
+        client.alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
         _fill_lines(ws, client.coordinate, _wrap_lines(str(client.value), client_width))
         note_row = int(b["note"][1:])
         if e.get("address"):

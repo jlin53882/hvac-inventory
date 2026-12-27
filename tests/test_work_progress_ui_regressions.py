@@ -146,7 +146,7 @@ def test_daily_report_note_cells_enable_wrapping():
     # 備註依行數分到地址下方各列（2026-12-27 起），每一行都看得到
     for ref, line in (("B6", "第一行"), ("B7", "第二行")):
         assert ws[ref].value == line
-        assert ws[ref].alignment == Alignment(wrap_text=True, vertical="top")
+        assert ws[ref].alignment == Alignment(horizontal="left", wrap_text=True, vertical="center")
     assert ws.column_dimensions["C"].width >= 20
 
 

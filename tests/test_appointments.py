@@ -441,6 +441,33 @@ def test_export_daily_report_many_line_note_and_formula_guard():
     assert len(_wrap_lines("長" * 49, 50)) == 5
 
 
+def test_export_daily_report_note_block_looks_same_in_other_apps():
+    """2026-12-27 James：備註整列靠左、中間沒有直線、「備註」直排——不依賴 Excel 專屬的顯示方式"""
+    import re
+    import zipfile
+    from openpyxl import load_workbook
+    from app.services.report import build_daily_report
+    buf, _ = build_daily_report("2026-12-27", [])
+    ws = load_workbook(buf).active
+    for first in (5, 12, 19, 26, 33):
+        assert ws[f"A{first}"].value == "備\n註"
+        assert ws[f"A{first}"].alignment.textRotation == 0 and ws[f"A{first}"].alignment.wrap_text
+        for row in range(first, first + 5):
+            assert ws[f"B{row}"].alignment.horizontal == "left"
+    # openpyxl 讀回會重算合併格框線，所以直接看檔案裡每格的樣式
+    with zipfile.ZipFile(buf) as z:
+        sheet = z.read("xl/worksheets/sheet1.xml").decode()
+        styles = z.read("xl/styles.xml").decode()
+    borders = re.findall(r"<border>.*?</border>|<border */>", styles.split("<borders", 1)[1].split("</borders>")[0], re.S)
+    xfs = re.findall(r'<xf [^>]*borderId="(\d+)"', styles.split("<cellXfs", 1)[1].split("</cellXfs>")[0])
+    def right(ref):
+        style = int(re.search(rf'<c r="{ref}"[^>]* s="(\d+)"', sheet).group(1))
+        return bool(re.search(r'<right style="', borders[int(xfs[style])]))
+    for row in (5, 9, 12, 33):
+        assert [col for col in "BCDEFGHIJK" if right(f"{col}{row}")] == ["K"]
+    assert [col for col in "DEFGHIJK" if right(f"{col}10")] == ["K"]     # 「工程項目」標題列也一樣
+
+
 def test_export_daily_report_overflow_is_marked():
     """極端長度（超過 Excel 列高能放的行數）：列高合法，且明確標示內容過長；空白行保留間距"""
     import openpyxl
