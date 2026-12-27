@@ -69,6 +69,38 @@ def test_prepared_edit_submit_is_single_flight(page, live_server):
     assert not page.locator("#prepared-edit-modal").is_visible()
 
 
+def test_nonstock_prepared_location_roundtrip(page, live_server):
+    """非庫存待領出：新增時填位置 → 清單 📍 顯示；編輯可改；庫存品項的編輯視窗不顯示位置欄位。"""
+    modals = "hvac('features/stockout/modals.js')"
+    harness.open_tab(page, live_server, "prepared")
+    harness.run_action(page, f"{modals}.openPreparedEditModal(hvac('core/shared-read-model.js').getPreparedItems().find(i => !i.is_deleted).id)")
+    assert page.locator("#pe-dest").is_visible() and not page.locator("#pe-location").is_visible()
+    page.evaluate("hvac('core/utils.js').closeModalForce('prepared-edit-modal')")
+
+    harness.run_action(page, f"{modals}.openNonStockPrepareModal()")
+    page.fill("#nsp-name", "位置測試閥")
+    page.fill("#nsp-qty", "1")
+    page.fill("#nsp-location", "倉庫")
+    with page.expect_response("**/api/prepare/nonstock") as created:
+        page.click("#nsp-submit")
+    item_id = created.value.json()["id"]
+    try:
+        row = page.locator(".prepared-row, .prepared-mobile-card").filter(has_text="位置測試閥")
+        location = row.locator(".prepared-item-location, .prepared-mobile-location")
+        location.filter(has_text="📍 倉庫").wait_for()
+
+        harness.run_action(page, f"{modals}.openPreparedEditModal({item_id})")
+        assert page.input_value("#pe-location") == "倉庫"
+        page.fill("#pe-location", "正文6F")
+        page.click("#prepared-edit-submit")
+        location.filter(has_text="📍 正文6F").wait_for()
+
+        harness.run_action(page, f"{modals}.openNonStockPrepareModal()")
+        assert page.input_value("#nsp-location") == "", "重開新增視窗要清空位置"
+    finally:
+        live_server.api("POST", f"/api/items/{item_id}/prepared-return", {"qty": 1})
+
+
 def test_quick_range_chips_track_selection_and_reset(page, live_server):
     """各頁快捷期間 chip：點選後只有該 chip 選取；重設後回到預設期間。"""
     cases = [

@@ -125,6 +125,7 @@ export function openNonStockPrepareModal() {
   const nspUnitSearch = document.getElementById('nsp-unit-search');
   if (nspUnitSearch) nspUnitSearch.value = '';  // 重開 modal 清空搜尋
   document.getElementById('nsp-qty').value = '';
+  document.getElementById('nsp-location').value = '';
   document.getElementById('nsp-note').value = '';
   renderPendingPhotoBox(NSP_PHOTO_PREFIX);
   openModal('nonstock-prepare-modal');
@@ -137,6 +138,7 @@ export async function submitNonStockPrepare() {
   const code = document.getElementById('nsp-code').value.trim();
   const unit = document.getElementById('nsp-unit').value.trim() || '個';
   const qty = qtyInputOrToast('nsp-qty', unit);
+  const location = document.getElementById('nsp-location').value.trim();
   const note = document.getElementById('nsp-note').value.trim();
 
   if (!name) { toast('請輸入品項名稱', 'error'); return; }
@@ -147,7 +149,7 @@ export async function submitNonStockPrepare() {
   if (btn && btn.disabled) return;
   if (btn) { btn.disabled = true; btn.setAttribute('aria-busy', 'true'); }
   try {
-    const created = await apiFetch('/api/prepare/nonstock', { method: 'POST', json: { name: name, brand: brand, code: code, unit: unit, qty: qty, destination: '', note: note }, fallback: '新增失敗' });
+    const created = await apiFetch('/api/prepare/nonstock', { method: 'POST', json: { name: name, brand: brand, code: code, unit: unit, qty: qty, location: location, destination: '', note: note }, fallback: '新增失敗' });
     await uploadPendingPhoto(created.id, NSP_PHOTO_PREFIX);  // 有選照片才上傳；失敗只提示，品項已建立
     closeModalForce('nonstock-prepare-modal');
     toast(`✅ 已新增待領出 ${qty} ${unit}`, 'success');
@@ -516,6 +518,9 @@ export function openPreparedEditModal(id) {
   // 照片只開放非庫存品項（庫存品項的照片在單一庫存頁維護）
   const photoRow = document.getElementById('pe-photo-row');
   if (photoRow) photoRow.hidden = !isPreparedNonStock(item);
+  // 位置同樣只開放非庫存品項（庫存品項顯示庫存位置，在庫存頁維護）
+  document.getElementById('pe-location-row').hidden = !isPreparedNonStock(item);
+  document.getElementById('pe-location').value = isPreparedNonStock(item) ? (item.location || '') : '';
   if (isPreparedNonStock(item)) {
     onItemPhotoChange(PE_PHOTO_BOX, syncPreparedPhoto);
     renderPhotoBox(item.id, Boolean(item.has_photo), PE_PHOTO_BOX);
@@ -552,6 +557,7 @@ export async function submitPreparedEdit() {
     payload.code = document.getElementById('pe-code').value.trim();
     payload.unit = unit;
   }
+  if (isPreparedNonStock(item)) payload.location = document.getElementById('pe-location').value.trim();
   const btn = document.getElementById('prepared-edit-submit');
   if (btn && btn.disabled) return;
   if (btn) { btn.disabled = true; btn.setAttribute('aria-busy', 'true'); }

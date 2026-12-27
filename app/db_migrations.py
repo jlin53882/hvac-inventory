@@ -195,6 +195,15 @@ def _appointment_gcal_map_data_hash(conn):
         logger.info("[migrate] appointment_gcal_map.data_hash 欄位已新增（同步 hash 比對）")
 
 
+def _items_prepared_location(conn):
+    """items.prepared_location（非庫存待領出品項的放置位置）"""
+    # 2026-12-27：只給非庫存品項用（沒有 item_stocks 可記位置）。舊資料一律空白，不改既有欄位；不提高 SCHEMA_VERSION。
+    item_cols = [r[1] for r in conn.execute("PRAGMA table_info(items)").fetchall()]
+    if "prepared_location" not in item_cols:
+        conn.execute("ALTER TABLE items ADD COLUMN prepared_location TEXT NOT NULL DEFAULT ''")
+        logger.info("[migrate] items.prepared_location 欄位已新增（非庫存待領出位置，舊資料預設空白）")
+
+
 MIGRATIONS = (
     _petty_cash_report_type,
     _items_base_columns,
@@ -205,6 +214,7 @@ MIGRATIONS = (
     _movements_columns,
     _gcal_keys_columns_and_settings_table,
     _appointment_gcal_map_data_hash,
+    _items_prepared_location,
 )
 
 

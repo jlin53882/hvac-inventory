@@ -157,6 +157,11 @@ class NonStockOutRequest(BaseModel):
     note: str = ""
 
 
+class NonStockPrepareRequest(NonStockOutRequest):
+    """新增非庫存品項的待領出，可填放置位置。"""
+    location: StockLocation = Field("", max_length=100)
+
+
 class NonStockDirectOutRequest(NonStockOutRequest):
     """新增非庫存品項的直接已領出，可選擇出庫日期。"""
     created_at: Optional[str] = Field(None, max_length=64)
@@ -210,6 +215,7 @@ class PreparedItemUpdate(BaseModel):
     brand: Optional[str] = Field(None, max_length=100)
     code: Optional[str] = Field(None, max_length=100)
     unit: Optional[str] = Field(None, max_length=20)
+    location: Optional[StockLocation] = Field(None, max_length=100)  # 只限非庫存品項；None = 不改
     updated_at: Optional[str] = Field(None, max_length=64)
 
 
