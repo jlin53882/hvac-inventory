@@ -49,7 +49,8 @@ COLUMN_WIDTHS = MappingProxyType({
     "D": 12, "F": 12, "H": 12, "J": 12,
     **dict.fromkeys(CHECK_COLS, 4),
 })
-MAX_ROW_HEIGHT = 409  # Excel 單列高度上限（pt）
+MAX_ROW_LINES = 409 // BODY_ROW_HEIGHT  # Excel 單列高度上限 409pt，換算可放的行數
+OVERFLOW_HINT = "…（內容過長，完整內容請看系統）"
 # 地點欄依客戶名加寬，超過上限改為換行
 CLIENT_WIDTH_MIN, CLIENT_WIDTH_MAX = 30, 50
 # 16pt 半形字約佔的欄寬單位（全形字為兩倍；Excel 欄寬單位以 11pt 數字為準）
@@ -77,28 +78,32 @@ def _wrap_lines(text: str, width: float) -> list:
     return wrapped
 
 
-def _fit_row_height(ws, row: int, line_count: int) -> None:
-    """依折行後的行數撐高列（合併格 Excel 不會自動調整列高）。"""
-    dim = ws.row_dimensions[row]
-    dim.height = min(max(dim.height, BODY_ROW_HEIGHT * line_count), MAX_ROW_HEIGHT)
+def _fill_lines(ws, ref: str, lines: list) -> None:
+    """把折好的行寫回一格並撐高列（合併格 Excel 不會自動調整列高）；放不下時最後一行改成提示，不默默裁切。"""
+    if len(lines) > MAX_ROW_LINES:
+        lines = lines[:MAX_ROW_LINES - 1] + [(OVERFLOW_HINT, True)]
+    cell = ws[ref]
+    text = "".join(line + ("\n" if is_break else "") for line, is_break in lines).rstrip("\n")
+    cell.value = text or None
+    if text:
+        cell.data_type = "s"  # 分到後面列的內容若以 = 開頭，也固定存成文字、不當公式
+    dim = ws.row_dimensions[cell.row]
+    dim.height = max(dim.height, BODY_ROW_HEIGHT * len(lines))
 
 
 def _fill_note(ws, first_row: int, note: str, width: float) -> None:
     """備註平均分到地址下方的空白列，避免全塞在一列而超過 Excel 列高上限或整列跳頁。"""
     lines = _wrap_lines(note, width)
-    per_row = math.ceil(len(lines) / NOTE_ROWS)
+    per_row = min(math.ceil(len(lines) / NOTE_ROWS), MAX_ROW_LINES)
     for offset in range(NOTE_ROWS):
-        chunk = lines[offset * per_row:(offset + 1) * per_row]
+        # 最後一列收下剩餘全部，超過上限時由 _fill_lines 標示提示
+        end = None if offset == NOTE_ROWS - 1 else (offset + 1) * per_row
+        chunk = lines[offset * per_row:end]
         if not chunk:
             break
-        row = first_row + offset
-        cell = ws[f"B{row}"]
-        text = "".join(line + ("\n" if is_break else "") for line, is_break in chunk).rstrip("\n")
-        cell.value = text or None
-        if text:
-            cell.data_type = "s"  # 分到後面列的內容若以 = 開頭，也固定存成文字、不當公式
-        cell.alignment = Alignment(wrap_text=True, vertical="top")
-        _fit_row_height(ws, row, len(chunk))
+        ref = f"B{first_row + offset}"
+        _fill_lines(ws, ref, chunk)
+        ws[ref].alignment = Alignment(wrap_text=True, vertical="top")
 
 
 def _apply_body_layout(ws, client_names: list) -> None:
@@ -172,9 +177,10 @@ def build_daily_report(date_str: str, day_events: list, engineers: list = None):
     for b, e in zip(filled, day_events):
         client = ws[f"C{b['data']}"]
         client.alignment = Alignment(horizontal=client.alignment.horizontal, vertical="center", wrap_text=True)
-        _fit_row_height(ws, b["data"], len(_wrap_lines(str(client.value), client_width)))
+        _fill_lines(ws, client.coordinate, _wrap_lines(str(client.value), client_width))
         note_row = int(b["note"][1:])
-        _fit_row_height(ws, note_row, len(_wrap_lines(str(ws[b["note"]].value or ""), note_width)))
+        if e.get("address"):
+            _fill_lines(ws, b["note"], _wrap_lines(str(ws[b["note"]].value), note_width))
         if e.get("note"):
             _fill_note(ws, note_row + 1, excel_safe(str(e["note"])), note_width)
     total_height = sum(ws.row_dimensions[row].height for row in range(1, ws.max_row + 1))

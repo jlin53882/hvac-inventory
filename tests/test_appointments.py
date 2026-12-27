@@ -430,14 +430,31 @@ def test_export_daily_report_many_line_note_and_formula_guard():
     from app.services.report import _wrap_lines, build_daily_report
     event = {"client_name": "客戶", "address": "", "service_type_id": 5, "service_name": "施工",
              "start_time": "", "end_time": "", "all_day": 0, "note": "\n".join(["=1+1"] * 40 + ["- 帶梯子"])}
-    buf, _ = build_daily_report("2026-12-27", [event] * 6)     # 第 6 筆超出範本，不匯出
+    buf, _ = build_daily_report("2026-12-27", [event] * 5 + [{**event, "client_name": "第六"}])  # 第 6 筆超出範本，不匯出
     ws = openpyxl.load_workbook(buf).active
     cells = [ws[f"B{r}"].value for r in (6, 7, 8, 9)]
     assert sum(len(c.splitlines()) for c in cells) == 41
-    assert all(ws[f"B{r}"].data_type == "s" for r in (6, 7, 8, 9))   # 存成文字，不是公式
+    assert all(ws[f"B{r}"].data_type == "s" for r in (6, 7, 8, 9))  # 存成文字，不是公式
     assert cells[0].startswith("'=1+1") and cells[3].endswith("\n- 帶梯子")  # 後面各行不多出撇號
+    assert "第六" not in str([c.value for row in ws.iter_rows() for c in row])
     # 欄寬 50 每行只放得下 12 個全形字：49 字要 5 行
     assert len(_wrap_lines("長" * 49, 50)) == 5
+
+
+def test_export_daily_report_overflow_is_marked():
+    """極端長度（超過 Excel 列高能放的行數）：列高合法，且明確標示內容過長；空白行保留間距"""
+    import openpyxl
+    from app.services.report import OVERFLOW_HINT, build_daily_report
+    event = {"client_name": "客戶", "address": "址" * 1000, "service_type_id": 5, "service_name": "施工",
+             "start_time": "", "end_time": "", "all_day": 0, "note": "\n".join(f"第{i}行" for i in range(100))}
+    buf, _ = build_daily_report("2026-12-27", [event, {**event, "address": "短地址", "note": "甲\n\n乙"}])
+    ws = openpyxl.load_workbook(buf).active
+    assert ws["B5"].value.endswith(OVERFLOW_HINT)
+    assert ws["B9"].value.endswith(OVERFLOW_HINT)
+    assert ws["B6"].value.startswith("第0行\n第1行")
+    assert all(ws.row_dimensions[r].height <= 409 for r in range(1, 40))
+    assert ws["B12"].value == "地址：短地址"
+    assert [ws[f"B{r}"].value for r in (13, 14, 15, 16)] == ["甲", None, "乙", None]
 
 
 def test_export_daily_report_construction_site_check_cols(client):
