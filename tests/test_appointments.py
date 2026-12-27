@@ -405,7 +405,8 @@ def test_export_daily_report_font_and_column_layout(client):
     assert sum(width[c] for c in "DEFGHIJK") >= 62
     assert width["A"] + width["B"] >= 28
     assert width["D"] + width["E"] >= 16
-    assert ws.row_dimensions[6].height >= 3 * 21   # 三行備註不被裁切
+    assert [ws[f"B{r}"].value for r in (6, 7, 8, 9)] == ["第一行", "第二行", "第三行", None]  # 每行各用一列
+    assert ws.print_area == "'0812'!$A$1:$K$39"
     assert ws.sheet_properties.pageSetUpPr.fitToPage
     assert (ws.page_setup.fitToWidth, ws.page_setup.fitToHeight) == (1, 1)
 
@@ -418,8 +419,25 @@ def test_export_daily_report_long_text_wraps(client):
     assert ws.column_dimensions["C"].width == 50
     assert ws["C4"].alignment.wrap_text
     assert ws.row_dimensions[4].height >= 3 * 21
-    assert ws.row_dimensions[6].height > 400
+    assert "".join(ws[f"B{r}"].value for r in (6, 7, 8, 9)) == "備" * 600     # 分到四列，內容不遺失
+    assert all(ws.row_dimensions[r].height <= 409 for r in range(1, 40))      # Excel 單列高度上限
     assert ws.page_setup.fitToHeight == 0
+
+
+def test_export_daily_report_many_line_note_and_formula_guard():
+    """41 行備註：分列後逐行保留；分出去的每一格都要有公式注入防護"""
+    import openpyxl
+    from app.services.report import _wrap_lines, build_daily_report
+    event = {"client_name": "客戶", "address": "", "service_type_id": 5, "service_name": "施工",
+             "start_time": "", "end_time": "", "all_day": 0, "note": "\n".join(["=1+1"] * 40 + ["- 帶梯子"])}
+    buf, _ = build_daily_report("2026-12-27", [event] * 6)     # 第 6 筆超出範本，不匯出
+    ws = openpyxl.load_workbook(buf).active
+    cells = [ws[f"B{r}"].value for r in (6, 7, 8, 9)]
+    assert sum(len(c.splitlines()) for c in cells) == 41
+    assert all(ws[f"B{r}"].data_type == "s" for r in (6, 7, 8, 9))   # 存成文字，不是公式
+    assert cells[0].startswith("'=1+1") and cells[3].endswith("\n- 帶梯子")  # 後面各行不多出撇號
+    # 欄寬 50 每行只放得下 12 個全形字：49 字要 5 行
+    assert len(_wrap_lines("長" * 49, 50)) == 5
 
 
 def test_export_daily_report_construction_site_check_cols(client):
