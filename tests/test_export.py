@@ -568,6 +568,84 @@ def test_export_rejects_empty_or_unknown_sections(client):
     assert client.get("/api/export", params={"sections": "inventory,unknown"}).status_code == 400
 
 
+def _seed_hide_items(client):
+    """正常、低庫存、總量 0 缺貨、全數待領出缺貨、可用為負（資料異常）各一。"""
+    ids = {
+        "ok": add_item(client, name="正常品", code="H-OK", qty=10)["id"],
+        "low": add_item(client, name="低庫存品", code="H-LOW", qty=1)["id"],
+        "zero": add_item(client, name="零庫存品", code="H-ZERO", qty=0)["id"],
+        "reserved": add_item(client, name="全待領出品", code="H-RES", unit="米", qty=0.3)["id"],
+        "negative": add_item(client, name="異常品", code="H-NEG", qty=1)["id"],
+    }
+    # 0.1 + 0.2 的浮點殘差不可讓「可用為 0」漏判
+    response = client.post(f"/api/items/{ids['reserved']}/stocks", json={"location": "B櫃", "qty": 0.1})
+    assert response.status_code == 201, response.text
+    conn = app_db.get_db()
+    try:
+        conn.execute("UPDATE item_stocks SET qty=0.2 WHERE item_id=? AND location='A櫃'", (ids["reserved"],))
+        conn.execute("UPDATE items SET prepared_qty=0.3 WHERE id=?", (ids["reserved"],))
+        conn.execute("UPDATE items SET prepared_qty=4 WHERE id=?", (ids["negative"],))
+        conn.commit()
+    finally:
+        conn.close()
+    return ids
+
+
+def _column_ids(sheet, column=1):
+    return {row[column - 1] for row in sheet.iter_rows(min_row=6, values_only=True) if isinstance(row[column - 1], int)}
+
+
+def test_export_hide_out_of_stock_only_affects_inventory_and_positions(client):
+    """隱藏缺貨：總表與位置明細不列；其他工作表仍以全部品項計算，且不引用不完整的總表。"""
+    ids = _seed_hide_items(client)
+    insert_movement(ids["zero"], movement_time.now_sql(), delta=-1, reason="出庫")
+    everything = "overview,inventory,positions,alerts,movements,stats"
+    book = export_book(client, sections=everything, hide="out_of_stock")
+
+    kept = {ids["ok"], ids["low"], ids["negative"]}
+    for title in ("單一庫存－庫存總表", "單一庫存－位置明細"):
+        assert _column_ids(book[title]) == kept
+        assert book[title]["A3"].value == "已隱藏 2 項（缺貨品項）"
+        table = next(iter(book[title].tables.values()))
+        assert table.ref.endswith(str(book[title].max_row))
+
+    alerts = book["單一庫存－庫存警示"]
+    assert {(row[0], row[1]) for row in alerts.iter_rows(min_row=6, values_only=True)} == {
+        ("低庫存", ids["low"]), ("缺貨", ids["zero"]), ("缺貨", ids["reserved"]), ("資料異常", ids["negative"])}
+    assert ids["zero"] in _column_ids(book["單一庫存－異動紀錄"], 3)
+
+    overview = book["01 單一庫存－總覽"]
+    assert [overview.cell(row, 2).value for row in range(6, 12)] == [5, 12.3, 4.3, 8, 1, 2]
+    assert [cell.value for cell in overview[16]] == ["公司", 5, 12.3, 4.3, 8, 1, 2]
+    stats = book["06 單一庫存－統計"]
+    assert [stats.cell(6, column).value for column in range(1, 8)] == ["公司", 5, 12.3, 4.3, 8, 1, 2]
+    for sheet in (overview, alerts, stats):
+        assert "本表含全部品項" in sheet["A3"].value
+        assert not [cell for row in sheet.iter_rows() for cell in row if "tblInventory" in str(cell.value)]
+
+
+def test_export_without_hide_or_without_matches_keeps_full_formula_report(client):
+    """未帶 hide 時維持原行為；有帶但沒有品項符合時，不加註記也不改用固定值。"""
+    ids = _seed_hide_items(client)
+    book = export_book(client)
+    assert _column_ids(book["單一庫存－庫存總表"]) == set(ids.values())
+    assert book["單一庫存－庫存總表"]["A3"].value is None
+
+    add_item(client, name="倉庫品", code="H-WH", site="warehouse", qty=5)
+    book = export_book(client, sites="warehouse", sections="overview,inventory", hide="out_of_stock")
+    assert book["單一庫存－庫存總表"]["A3"].value is None
+    assert "tblInventory" in book["01 單一庫存－總覽"]["B6"].value
+
+
+def test_export_hide_all_items_and_invalid_option(client):
+    add_item(client, name="零庫存品", code="H-ALL", qty=0)
+    book = export_book(client, sections="inventory,positions", hide="out_of_stock")
+    for sheet in book.worksheets:
+        assert sheet.cell(6, 1).value == "目前沒有資料"
+        assert "已隱藏 1 項" in sheet["A3"].value
+    assert client.get("/api/export", params={"hide": "out_of_stock,unknown"}).status_code == 400
+
+
 def test_export_sections_default_to_single_inventory_and_keep_alerts_optional(client):
     """預設匯出三張單一庫存表，警示只在明確選取時輸出。"""
     default_book = export_book(client)

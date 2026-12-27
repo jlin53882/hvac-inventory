@@ -22,12 +22,20 @@ const elements = {
 };
 const sites = ['office', 'warehouse', 'van', 'truck'].map(site => element({ checked: true, dataset: { site } }));
 const sections = ['overview', 'inventory', 'positions', 'alerts', 'movements', 'stats'].map(section => element({ checked: !['overview', 'alerts', 'stats'].includes(section), dataset: { section } }));
+const hides = [{ hide: 'out_of_stock', on: true }, { hide: 'future_option', on: false }].map(({ hide, on }) => Object.assign(element({ checked: !on, dataset: { hide } }), { defaultChecked: on }));
 const documentStub = {
   getElementById(id) { return elements[id]; },
-  querySelectorAll(selector) { return selector.includes('data-site') ? sites : (selector.includes('data-section') ? sections.filter(input => !selector.includes(':checked') || input.checked) : []); },
+  querySelectorAll(selector) {
+    if (selector.includes('data-hide')) return hides.filter(input => !selector.includes(':checked') || input.checked);
+    return selector.includes('data-site') ? sites : (selector.includes('data-section') ? sections.filter(input => !selector.includes(':checked') || input.checked) : []);
+  },
   createElement() { return element(); },
 };
-const context = { document: documentStub, Date, URLSearchParams, console, setTimeout };
+const requests = [];
+const context = {
+  document: documentStub, Date, URLSearchParams, console, setTimeout,
+  toast() {}, apiDownload: async url => { requests.push(url); },
+};
 vm.createContext(context);
 loadModules(context, 'features/inventory/export-dialog.js', 'core/site-label.js');
 context.initInventoryExportDialog();
@@ -51,4 +59,20 @@ context.openInventoryExportDialog();
 if (!elements['inventory-export-month-mode'].checked || elements['inventory-export-custom-mode'].checked) throw new Error('reopen radio state invalid');
 if (sections[0].checked || sections[3].checked || sections[5].checked) throw new Error('optional sections must remain unselected on reopen');
 if (elements['inventory-export-month-fields'].hidden || !elements['inventory-export-custom-fields'].hidden) throw new Error('reopen visibility invalid');
-console.log('inventory export dialog runtime ok');
+if (!hides[0].checked || hides[1].checked) throw new Error('hide options must reset to HTML defaults on open');
+
+async function submittedHide() {
+  requests.length = 0;
+  await context.submitInventoryExport();
+  if (requests.length !== 1) throw new Error(`expected one export request, got ${requests.length}`);
+  return new URL(requests[0], 'http://localhost').searchParams.get('hide');
+}
+
+(async () => {
+  if (await submittedHide() !== 'out_of_stock') throw new Error('default hide option not submitted');
+  hides[1].checked = true;
+  if (await submittedHide() !== 'out_of_stock,future_option') throw new Error('added hide option must be submitted without JS changes');
+  hides.forEach(input => { input.checked = false; });
+  if (await submittedHide() !== null) throw new Error('unchecked hide options must not be submitted');
+  console.log('inventory export dialog runtime ok');
+})().catch(error => { console.error(error); process.exit(1); });

@@ -1,4 +1,4 @@
-// 庫存 Excel 匯出對話框：期間、庫存區與可選工作表。
+// 庫存 Excel 匯出對話框：期間、庫存區、可選工作表與進階設定（隱藏條件）。
 
 import { apiDownload } from '../../core/api-client.js';
 import { esc, toast } from '../../core/utils.js';
@@ -31,6 +31,8 @@ export function openInventoryExportDialog() {
   document.querySelectorAll('#inventory-export-sites input[data-site]').forEach(input => { input.checked = true; });
   const defaultSections = ['inventory', 'positions', 'movements'];
   document.querySelectorAll('#inventory-export-content input[data-section]').forEach(input => { input.checked = defaultSections.includes(input.dataset.section); });
+  // 進階設定的預設值寫在 HTML 的 checked，新增選項不需改這裡
+  document.querySelectorAll('#inventory-export-hide input[data-hide]').forEach(input => { input.checked = input.defaultChecked; });
   modal.classList.add('is-open');
   modal.setAttribute('aria-hidden', 'false');
 }
@@ -80,6 +82,8 @@ export async function submitInventoryExport() {
   const sections = [...document.querySelectorAll('#inventory-export-content input[data-section]:checked')].map(input => input.dataset.section);
   if (!sections.length) { toast('匯出失敗：至少選擇一種匯出內容', 'error'); return; }
   params.set('sections', sections.join(','));
+  const hide = [...document.querySelectorAll('#inventory-export-hide input[data-hide]:checked')].map(input => input.dataset.hide);
+  if (hide.length) params.set('hide', hide.join(','));
   exportInFlight = true;
   if (button) { button.disabled = true; button.textContent = '產生報表中…'; }
   try {

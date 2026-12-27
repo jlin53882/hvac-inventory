@@ -7,7 +7,7 @@ import io
 import re
 from copy import copy
 from types import MappingProxyType
-from typing import Iterable, NamedTuple
+from typing import Callable, Iterable, NamedTuple
 
 from fastapi import APIRouter, Depends, HTTPException
 from openpyxl import Workbook
@@ -190,6 +190,14 @@ def _style_title(ws, title: str, period: str, header_count: int = 4):
     cell_a2.font = Font(name="Microsoft JhengHei", color="475569", italic=True, size=10)
     cell_a2.alignment = Alignment(horizontal="left", vertical="center")
     
+def _write_hidden_note(ws, note: str) -> None:
+    """在第 3 列註明隱藏條件；不併入第 2 列期間文字，以免再撐寬 A 欄。"""
+    if note:
+        cell = ws["A3"]
+        cell.value = note
+        cell.font = Font(name="Microsoft JhengHei", color="475569", italic=True, size=10)
+
+
 def _style_header(ws, row: int):
     """設定表頭凍結窗格（樣式已在 _write_headers 套用）。"""
     ws.freeze_panes = f"A{row + 1}"
@@ -269,6 +277,68 @@ def _write_headers(ws, headers, row: int = 5):
         cell.font = Font(name="Microsoft JhengHei", bold=True, size=11, color="FFFFFF")
         cell.fill = PatternFill("solid", fgColor=HEADER_FILL)
         cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+
+
+def _stock_status(available: float, low_stock: float) -> str:
+    """庫存狀態（單一庫存與整組共用，以可用庫存判定；須與庫存總表的狀態公式一致）。"""
+    if available < 0:
+        return "資料異常"
+    if available == 0:
+        return "缺貨"
+    if low_stock and available <= low_stock:
+        return "低庫存"
+    return "正常"
+
+
+def _available_qty(item, total) -> float:
+    """可用庫存（總庫存－待領出），依三位小數契約正規化，避免浮點殘差誤判缺貨。"""
+    return round(total - (item["prepared_qty"] or 0), 3)
+
+
+class _HideOption(NamedTuple):
+    """匯出時可隱藏的一類品項。"""
+    label: str  # 寫入報表標題列的名稱
+    matches: Callable[[str], bool]  # 傳入庫存狀態，True 代表隱藏
+
+
+# 匯出對話框「進階設定」的隱藏條件。新增選項只需：在這裡加一筆，並在 index.html 的
+# #inventory-export-hide 加一個 data-hide 勾選框（是否預設勾選寫在 HTML 的 checked）。
+# 兩邊 key 由 test_inventory_export_hide_options_match_backend 比對。
+HIDE_OPTIONS = MappingProxyType({
+    "out_of_stock": _HideOption("缺貨品項", lambda status: status == "缺貨"),
+})
+
+
+def _parse_hide_options(hide: str | None) -> list[str]:
+    """驗證要隱藏的品項條件；未提供或空字串代表全部匯出。"""
+    requested = {part.strip() for part in (hide or "").split(",") if part.strip()}
+    unknown = requested - set(HIDE_OPTIONS)
+    if unknown:
+        raise HTTPException(400, f"hide 含有不支援的選項：{'、'.join(sorted(unknown))}")
+    return [key for key in HIDE_OPTIONS if key in requested]
+
+
+def _hide_items(items, positions, hide: Iterable[str]) -> tuple[list, list, str]:
+    """套用隱藏條件，回傳 (保留品項, 保留品項的位置, 註記)；沒有隱藏任何品項時註記為空字串。"""
+    quantity_by_item = _quantity_by_item(positions)
+    hidden_ids = set()
+    labels = []
+    for key in hide:
+        option = HIDE_OPTIONS[key]
+        matched = {
+            item["id"] for item in items
+            if option.matches(_stock_status(_available_qty(item, quantity_by_item.get(item["id"], 0)), item["low_stock"] or 0))
+        }
+        if matched:
+            hidden_ids |= matched
+            labels.append(option.label)
+    if not hidden_ids:
+        return items, positions, ""
+    return (
+        [item for item in items if item["id"] not in hidden_ids],
+        [position for position in positions if position["id"] not in hidden_ids],
+        f"已隱藏 {len(hidden_ids)} 項（{'、'.join(labels)}）",
+    )
 
 
 def _build_inventory_sheet(ws, items, positions, position_table_available: bool, qty_types):
@@ -392,17 +462,6 @@ def _kit_material_status(components) -> str:
     return "正常"
 
 
-def _kit_stock_status(available: float, low_stock: float) -> str:
-    """整組庫存狀態，規則與單一庫存警示相同（以可用庫存判定）。"""
-    if available < 0:
-        return "資料異常"
-    if available == 0:
-        return "缺貨"
-    if low_stock and available <= low_stock:
-        return "低庫存"
-    return "正常"
-
-
 def _build_kit_inventory_sheet(ws, kit_items, kit_positions, suggested_by_kit, components_by_kit, qty_types):
     """整組庫存總表；總庫存以 item_stocks 列加總，存放位置欄輸出建議位置文字。"""
     headers = ["整組編號(系統編號)", "庫存區", "廠牌", "整組名稱", "型號", "單位", "低庫存門檻", "待領出", "總庫存",
@@ -422,7 +481,7 @@ def _build_kit_inventory_sheet(ws, kit_items, kit_positions, suggested_by_kit, c
             if text
         )
         ws.append([item["id"], _site_label(item["site"]), _safe(item["brand"] or "未設定廠牌"), _safe(item["name"]), _safe(item["code"]),
-                   _safe(item["unit"]), low_stock, prepared, qty, available, _kit_stock_status(available, low_stock),
+                   _safe(item["unit"]), low_stock, prepared, qty, available, _stock_status(available, low_stock),
                    len(components), _kit_material_status(components) if components else "未設定材料", _safe(suggested), _safe(item["note"] or "")])
 
     if kit_items:
@@ -531,7 +590,7 @@ def _build_kit_alert_sheet(ws, kit_items, kit_positions, components_by_kit):
         prepared = item["prepared_qty"] or 0
         available = qty - prepared
         low_stock = item["low_stock"] or 0
-        stock_status = _kit_stock_status(available, low_stock)
+        stock_status = _stock_status(available, low_stock)
         components = components_by_kit.get(item["kit_id"], [])
         material_status = _kit_material_status(components) if components else "未設定材料"
         if stock_status != "正常" or material_status != "正常":
@@ -567,25 +626,32 @@ def _build_movement_sheet(ws, movements):
         _write_empty(ws, 6, "選定期間沒有異動紀錄")
 
 
-def _build_overview(ws: Worksheet, inventory_available: bool, period: str) -> None:
-    """使用庫存總表建立可選的 KPI 與庫存區摘要。
+def _build_overview(ws: Worksheet, items: Iterable, positions: Iterable, inventory_available: bool, period: str) -> None:
+    """建立可選的 KPI 與庫存區摘要；庫存總表含全部品項時用公式，否則由匯出資料計算。
 
     Args:
         ws: 要填入資料的總覽工作表。
-        inventory_available: 是否有匯出含資料的庫存總表。
+        items: 全部品項資料列（含被隱藏的品項）。
+        positions: 用於計算現有庫存總量的位置資料列。
+        inventory_available: 庫存總表是否含全部品項、可供公式彙總。
         period: 與其他報表工作表共用的顯示期間。
     """
     _style_title(ws, "單一庫存－總覽", period, header_count=2)
     _write_headers(ws, ["指標", "數值"])
     _style_header(ws, 5)
-    kpis = [
-        ("品項數", '=ROWS(tblInventory[品項編號(系統編號)])' if inventory_available else "=0"),
-        ("總庫存", '=SUM(tblInventory[總庫存])' if inventory_available else "=SUM(0)"),
-        ("待領出", '=SUM(tblInventory[待領出])' if inventory_available else "=SUM(0)"),
-        ("可用庫存", '=SUM(tblInventory[可用庫存])' if inventory_available else "=SUM(0)"),
-        ("低庫存", '=COUNTIF(tblInventory[庫存狀態],"低庫存")' if inventory_available else "=0"),
-        ("缺貨", '=COUNTIF(tblInventory[庫存狀態],"缺貨")' if inventory_available else "=0"),
-    ]
+    quantity_by_item = _quantity_by_item(positions)
+    if inventory_available:
+        totals = [
+            '=ROWS(tblInventory[品項編號(系統編號)])',
+            '=SUM(tblInventory[總庫存])',
+            '=SUM(tblInventory[待領出])',
+            '=SUM(tblInventory[可用庫存])',
+            '=COUNTIF(tblInventory[庫存狀態],"低庫存")',
+            '=COUNTIF(tblInventory[庫存狀態],"缺貨")',
+        ]
+    else:
+        totals = _stock_measures(items, quantity_by_item)
+    kpis = zip(("品項數", "總庫存", "待領出", "可用庫存", "低庫存", "缺貨"), totals)
     for label, formula in kpis:
         ws.append([label, formula])
     ws["A14"] = "各庫存區摘要"
@@ -594,18 +660,7 @@ def _build_overview(ws: Worksheet, inventory_available: bool, period: str) -> No
     _style_header(ws, 15)
     for site in SITE_ORDER:
         row = ws.max_row + 1
-        if inventory_available:
-            values = [
-                f'=COUNTIF(tblInventory[庫存區],A{row})',
-                f'=SUMIF(tblInventory[庫存區],A{row},tblInventory[總庫存])',
-                f'=SUMIF(tblInventory[庫存區],A{row},tblInventory[待領出])',
-                f'=SUMIF(tblInventory[庫存區],A{row},tblInventory[可用庫存])',
-                f'=COUNTIFS(tblInventory[庫存區],A{row},tblInventory[庫存狀態],"低庫存")',
-                f'=COUNTIFS(tblInventory[庫存區],A{row},tblInventory[庫存狀態],"缺貨")',
-            ]
-        else:
-            values = ["=0", "=SUM(0)", "=SUM(0)", "=SUM(0)", "=0", "=0"]
-        ws.append([SITES[site], *values])
+        ws.append([SITES[site], *_site_measures(site, row, items, quantity_by_item, inventory_available)])
 
 
 def _build_stats_sheet(ws: Worksheet, items: Iterable, positions: Iterable, inventory_available: bool, period: str) -> None:
@@ -672,14 +727,21 @@ def _site_measures(site: str, row: int, items: Iterable, quantity_by_item: dict,
             f'=COUNTIFS(tblInventory[庫存區],A{row},tblInventory[庫存狀態],"低庫存")',
             f'=COUNTIFS(tblInventory[庫存區],A{row},tblInventory[庫存狀態],"缺貨")',
         ]
-    site_items = [item for item in items if item["site"] == site]
+    return _stock_measures([item for item in items if item["site"] == site], quantity_by_item)
+
+
+def _stock_measures(items: Iterable, quantity_by_item: dict) -> list:
+    """由匯出資料計算 [品項數, 總庫存, 待領出, 可用庫存, 低庫存, 缺貨]。"""
+    totals = [quantity_by_item.get(item["id"], 0) for item in items]
+    available = [_available_qty(item, total) for item, total in zip(items, totals)]
+    statuses = [_stock_status(qty, item["low_stock"] or 0) for item, qty in zip(items, available)]
     return [
-        len(site_items),
-        sum(quantity_by_item.get(item["id"], 0) for item in site_items),
-        sum(item["prepared_qty"] or 0 for item in site_items),
-        sum(quantity_by_item.get(item["id"], 0) - (item["prepared_qty"] or 0) for item in site_items),
-        sum(1 for item in site_items if 0 < quantity_by_item.get(item["id"], 0) - (item["prepared_qty"] or 0) <= (item["low_stock"] or 0) and (item["low_stock"] or 0) > 0),
-        sum(1 for item in site_items if quantity_by_item.get(item["id"], 0) - (item["prepared_qty"] or 0) == 0),
+        len(totals),
+        round(sum(totals), 3),
+        round(sum(item["prepared_qty"] or 0 for item in items), 3),
+        round(sum(available), 3),
+        statuses.count("低庫存"),
+        statuses.count("缺貨"),
     ]
 
 
@@ -763,15 +825,13 @@ def _build_alert_sheet(ws, items, positions, inventory_available: bool):
             for column, header in enumerate(headers, 1):
                 ws.cell(row, column).value = f'=IFERROR(INDEX(tblInventory[{header}],{match_formula}),"")'
     else:
-        totals = {}
-        for position in positions:
-            totals[position["id"]] = totals.get(position["id"], 0) + (position["qty"] or 0)
+        totals = _quantity_by_item(positions)
         for item in items:
             total = totals.get(item["id"], 0)
             prepared = item["prepared_qty"] or 0
-            available = total - prepared
+            available = _available_qty(item, total)
             threshold = item["low_stock"] or 0
-            status = "資料異常" if available < 0 else "缺貨" if available == 0 else "低庫存" if threshold > 0 and available <= threshold else "正常"
+            status = _stock_status(available, threshold)
             if status != "正常":
                 ws.append([status, item["id"], _site_label(item["site"]), _safe(item["brand"] or "未設定廠牌"), _safe(item["name"]), _safe(item["code"]), _safe(item["unit"]), total, prepared, available, threshold])
         if ws.max_row == 5:
@@ -854,37 +914,50 @@ def _query_inventory_export(selected_sites, start, end) -> _InventoryExportData:
     return _InventoryExportData(items, positions, movements, qty_types, cabinet_notes, stock_label)
 
 
-def _build_inventory_workbook(selected_sections, period_text, data: _InventoryExportData):
-    """依所選工作表建立單一庫存活頁簿（尚未套用全域樣式）。"""
+def _build_inventory_workbook(selected_sections, period_text, data: _InventoryExportData, hide: Iterable[str] = ()):
+    """依所選工作表建立單一庫存活頁簿（尚未套用全域樣式）。
+
+    隱藏條件只套用在逐項列出的庫存總表與位置明細；總覽、統計與庫存警示維持全部品項
+    （警示本來就要列出缺貨），異動紀錄是歷史資料也不受影響。
+    """
     items, positions, movements, qty_types, cabinet_notes, _ = data
+    listed_items, listed_positions, hidden_note = _hide_items(items, positions, hide)
+    # 有品項被隱藏時，庫存總表不完整，其他工作表不可再用公式引用它彙總
+    inventory_complete = "inventory" in selected_sections and bool(items) and not hidden_note
+    full_note = f"本表含全部品項（庫存總表與位置明細{hidden_note}）" if hidden_note and selected_sections & {"inventory", "positions"} else ""
     wb = _new_workbook()
     if "overview" in selected_sections:
         overview = wb.create_sheet("01 單一庫存－總覽")
-        _build_overview(overview, "inventory" in selected_sections and bool(items), period_text)
+        _write_hidden_note(overview, full_note)
+        _build_overview(overview, items, positions, inventory_complete, period_text)
     if "inventory" in selected_sections:
         inventory = wb.create_sheet("單一庫存－庫存總表")
         _style_title(inventory, "單一庫存－庫存總表", period_text, header_count=13)
-        _build_inventory_sheet(inventory, items, positions, "positions" in selected_sections and bool(positions), qty_types)
+        _write_hidden_note(inventory, hidden_note)
+        _build_inventory_sheet(inventory, listed_items, listed_positions, "positions" in selected_sections and bool(listed_positions), qty_types)
     if "positions" in selected_sections:
         position = wb.create_sheet("單一庫存－位置明細")
         _style_title(position, "單一庫存－位置明細", period_text, header_count=10)
-        _build_position_sheet(position, positions, qty_types, cabinet_notes)
+        _write_hidden_note(position, hidden_note)
+        _build_position_sheet(position, listed_positions, qty_types, cabinet_notes)
     if "alerts" in selected_sections:
         alerts = wb.create_sheet("單一庫存－庫存警示")
         _style_title(alerts, "單一庫存－庫存警示", period_text, header_count=11)
-        _build_alert_sheet(alerts, items, positions, "inventory" in selected_sections and bool(items))
+        _write_hidden_note(alerts, full_note)
+        _build_alert_sheet(alerts, items, positions, inventory_complete)
     if "movements" in selected_sections:
         movement = wb.create_sheet("單一庫存－異動紀錄")
         _style_title(movement, "單一庫存－異動紀錄", period_text, header_count=12)
         _build_movement_sheet(movement, movements)
     if "stats" in selected_sections:
         stats = wb.create_sheet("06 單一庫存－統計")
-        _build_stats_sheet(stats, items, positions, "inventory" in selected_sections and bool(items), period_text)
+        _write_hidden_note(stats, full_note)
+        _build_stats_sheet(stats, items, positions, inventory_complete, period_text)
     return wb
 
 
 @router.get("/api/export", dependencies=[Depends(require_perm("export"))])
-def export_excel(month: str | None = None, start_date: str | None = None, end_date: str | None = None, days: int | None = None, sites: str | None = None, sections: str | None = None):
+def export_excel(month: str | None = None, start_date: str | None = None, end_date: str | None = None, days: int | None = None, sites: str | None = None, sections: str | None = None, hide: str | None = None):
     """驗證請求參數，並回傳所選的庫存報表工作表。
 
     Args:
@@ -894,20 +967,22 @@ def export_excel(month: str | None = None, start_date: str | None = None, end_da
         days: 可選的近幾日區間。
         sites: 以逗號分隔的內部庫存區識別碼。
         sections: 以逗號分隔的匯出工作表識別碼。
+        hide: 以逗號分隔的隱藏條件（見 HIDE_OPTIONS）；未提供則全部匯出。
 
     Returns:
         包含所選工作表的 XLSX 下載回應。
 
     Raises:
-        HTTPException: 日期範圍、庫存區或工作表識別值不合法時引發。
+        HTTPException: 日期範圍、庫存區、工作表或隱藏條件識別值不合法時引發。
     """
     selected_sections = _parse_export_sections(sections, DEFAULT_EXPORT_SECTIONS, SINGLE_EXPORT_SECTIONS)
+    hide_options = _parse_hide_options(hide)
     start, end, period, display_period = _resolve_export_period(month, start_date, end_date, days)
     selected_sites = list(SITE_ORDER) if not sites else [s for s in sites.split(",") if s]
     if not selected_sites or any(s not in SITES for s in selected_sites):
         raise HTTPException(400, "sites 含有不合法的庫存區")
     data = _query_inventory_export(selected_sites, start, end)
-    wb = _build_inventory_workbook(selected_sections, f"{_period_text(period, display_period)}　{data.stock_label}", data)
+    wb = _build_inventory_workbook(selected_sections, f"{_period_text(period, display_period)}　{data.stock_label}", data, hide_options)
     content = _finalize_workbook(wb)
     return xlsx_download(content, _report_filename("庫存報表", month, start_date, end_date))
 

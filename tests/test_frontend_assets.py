@@ -4919,6 +4919,14 @@ def test_inventory_export_dialog_contract():
     assert 'data-action="inventory-export"' in inventory
 
 
+def test_inventory_export_hide_options_match_backend():
+    """進階設定的勾選框與後端 HIDE_OPTIONS 必須一一對應；缺貨預設勾選。"""
+    from app.routes.export import HIDE_OPTIONS
+    inputs = re.findall(r'<input type="checkbox" data-hide="([^"]+)"( checked)?>', read(INDEX))
+    assert [key for key, _ in inputs] == list(HIDE_OPTIONS)
+    assert ("out_of_stock", " checked") in inputs
+
+
 def test_inventory_export_dialog_runtime():
     """實際執行 Dialog：首次開啟與 custom→close→reopen 狀態皆一致。"""
     script = os.path.join(BASE_DIR, "tests", "inventory_export_dialog.test.js")
