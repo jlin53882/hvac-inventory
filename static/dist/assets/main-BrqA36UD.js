@@ -12120,6 +12120,9 @@ function openInventoryExportDialog() {
 	document.querySelectorAll("#inventory-export-content input[data-section]").forEach((input) => {
 		input.checked = defaultSections.includes(input.dataset.section);
 	});
+	document.querySelectorAll("#inventory-export-hide input[data-hide]").forEach((input) => {
+		input.checked = input.defaultChecked;
+	});
 	modal.classList.add("is-open");
 	modal.setAttribute("aria-hidden", "false");
 }
@@ -12174,6 +12177,8 @@ async function submitInventoryExport() {
 		return;
 	}
 	params.set("sections", sections.join(","));
+	const hide = [...document.querySelectorAll("#inventory-export-hide input[data-hide]:checked")].map((input) => input.dataset.hide);
+	if (hide.length) params.set("hide", hide.join(","));
 	exportInFlight = true;
 	if (button) {
 		button.disabled = true;

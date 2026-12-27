@@ -225,6 +225,25 @@ def change_everything(item_id, kit):
     sql("UPDATE items SET is_deleted=1 WHERE id=?", (kit["item_id"],))
 
 
+def test_past_export_hides_items_by_snapshot_stock(client):
+    """隱藏缺貨依快照當天數量：當天缺貨、之後補貨仍隱藏；當天有貨、之後缺貨仍列出。"""
+    item_id, _ = seed(client)
+    created = client.post("/api/items", json={
+        "name": "後來補貨", "brand": "原廠牌", "code": "HIDE-1", "site": "office", "category": "電子零件",
+        "unit": "個", "low_stock": 0, "stocks": [{"location": "A櫃", "qty": 0, "note": ""}]})
+    assert created.status_code == 201, created.text
+    restocked = created.json()["id"]
+    assert stock_snapshot.capture_if_due(at(D1, 23, 50)) == "daily"
+    sql("UPDATE item_stocks SET qty=9 WHERE item_id=?", (restocked,))
+    sql("UPDATE item_stocks SET qty=0 WHERE item_id=?", (item_id,))
+    sql("UPDATE items SET prepared_qty=0 WHERE id=?", (item_id,))
+
+    single = book(client, "/api/export", sections="inventory,positions", hide="out_of_stock", **past(D1))
+    for title in ("單一庫存－庫存總表", "單一庫存－位置明細"):
+        assert table(single[title], item_id)
+        assert table(single[title], restocked) == []
+
+
 def test_past_export_reads_immutable_snapshot(client):
     item_id, kit = seed(client)
     assert stock_snapshot.capture_if_due(at(D1, 23, 50)) == "daily"
