@@ -103,6 +103,7 @@ function createContext(tab) {
     loadPreparedBadge() {},
     checkReminder() {},
     closeInventoryStatusModal() {},
+    updateSaveBar() {},
     renderWorkProgress() { recordRender('work-progress'); },
     renderInventory() {},
     // data-refresh 畫面更新 hook（configureShell 注入）其餘的替身：本測試的頁籤都不載入品項，不會被呼叫

@@ -47,10 +47,10 @@ def test_discard_restores_quantities(page, live_server):
     """放棄：確認後數量回到調整前，標示與儲存列消失。"""
     item_id = _open_with_pending(page, live_server, "card")
     value = page.locator(f'.qty-value[data-id="{item_id}"]')
-    changed = value.inner_text()
+    original = page.locator(".is-pending .qty-original").inner_text()
     page.once("dialog", lambda dialog: dialog.accept())
     page.locator("#btn-discard").click()
-    assert value.inner_text() != changed
+    assert value.inner_text().split()[0] == original
     assert page.locator(".is-pending").count() == 0
     assert not page.locator("#save-bar").is_visible()
 
@@ -65,3 +65,45 @@ def test_batch_bar_sits_at_bottom(page, live_server, viewport):
     last_bottom = page.evaluate(
         "() => [...document.querySelectorAll('#content .item-card, #content .m-card')].at(-1).getBoundingClientRect().bottom")
     assert last_bottom <= bar["top"]
+
+
+def test_only_one_bottom_bar_at_a_time(page, live_server):
+    """批次改位置開啟時儲存列收起，結束後帶著原本的調整回來。"""
+    _open_with_pending(page, live_server, "card")
+    toggle = "hvac('features/inventory/batch-location.js').toggleBatchMode()"
+    page.evaluate(toggle)
+    assert page.locator("#batch-bar").is_visible()
+    assert not page.locator("#save-bar").is_visible()
+    page.evaluate(toggle)
+    assert page.locator("#save-bar").is_visible()
+    assert page.locator("#pending-count").inner_text() == "1"
+
+
+def test_save_bar_hides_on_other_tabs(page, live_server):
+    """切到其他頁時儲存列收起，回庫存頁時調整還在。"""
+    _open_with_pending(page, live_server, "card")
+    page.evaluate("hvac('features/shell/app.js').switchTab('calendar')")
+    page.wait_for_load_state("networkidle")
+    assert not page.locator("#save-bar").is_visible()
+    page.evaluate("hvac('features/shell/app.js').switchTab('inventory')")
+    page.wait_for_load_state("networkidle")
+    assert page.locator("#save-bar").is_visible()
+    assert page.locator(".is-pending .qty-original").count() == 1
+
+
+@pytest.mark.parametrize("width", [320, 390])
+def test_long_quantities_do_not_squeeze_mobile_name(page, live_server, viewport, width):
+    """手機：長的帶分數調整後，品名欄仍有寬度且卡片內容不溢出。"""
+    if viewport[0] != "mobile":
+        pytest.skip("只檢查手機卡片")
+    page.set_viewport_size({"width": width, "height": 844})
+    item_id = _open_with_pending(page, live_server, "card")
+    page.evaluate("""id => { const v = document.querySelector(`.qty-value[data-id="${id}"]`);
+        v.querySelector('.qty-original').textContent = '1234 1/8'; v.childNodes[1].textContent = ' 1234 3/8'; }""", item_id)
+    result = page.evaluate("""() => { const card = document.querySelector('.m-card.is-pending');
+        const plain = document.querySelector('.m-card:not(.is-pending) .info').getBoundingClientRect().width;
+        const plus = card.querySelector('.qty-plus').getBoundingClientRect(), value = card.querySelector('.qty-value');
+        return { lost: plain - card.querySelector('.info').getBoundingClientRect().width,
+                 fits: plus.right <= card.getBoundingClientRect().right && value.scrollWidth <= value.clientWidth }; }""")
+    assert result["fits"]
+    assert result["lost"] <= 24

@@ -15,6 +15,8 @@
     z-index: var(--z-save-bar);
   }
   .save-bar.is-open { display: flex; }
+  /* 批次改位置列也貼底：同時只顯示一列，批次結束後儲存列自動回來 */
+  .save-bar.is-open:has(~ .batch-bar.is-open) { display: none; }
   .save-bar .save-btns { display: flex; gap: 8px; }
   .save-bar .stat { font-size: var(--fs-13); color: var(--c-muted); }
   .save-bar .stat b { font-size: var(--fs-14); color: var(--c-text); }

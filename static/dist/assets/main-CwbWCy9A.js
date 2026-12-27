@@ -10052,346 +10052,6 @@ async function renderCalendar() {
 	}
 }
 //#endregion
-//#region static/js/features/inventory/batch-location.js
-var batch_location_exports = /* @__PURE__ */ __exportAll({
-	_allSelected: () => _allSelected,
-	cancelBatch: () => cancelBatch,
-	closeBatchConfirm: () => closeBatchConfirm,
-	selectAllStocks: () => selectAllStocks,
-	selectedStockIds: () => selectedStockIds,
-	showBatchConfirm: () => showBatchConfirm,
-	submitBatchLocation: () => submitBatchLocation,
-	toggleBatchMode: () => toggleBatchMode,
-	toggleStockSelect: () => toggleStockSelect
-});
-var selectedStockIds = /* @__PURE__ */ new Set();
-function toggleBatchMode() {
-	inventoryState.batchMode = !inventoryState.batchMode;
-	selectedStockIds.clear();
-	var bt = document.getElementById("batch-toggle");
-	if (bt) bt.classList.toggle("is-active", inventoryState.batchMode);
-	document.getElementById("batch-num").textContent = 0;
-	document.getElementById("batch-confirm").disabled = true;
-	if (inventoryState.batchMode) document.getElementById("batch-bar").classList.add("is-open");
-	else document.getElementById("batch-bar").classList.remove("is-open");
-	renderInventoryView();
-}
-function toggleStockSelect(stockId) {
-	const numId = Number(stockId);
-	if (String(stockId).startsWith("item-")) {
-		const itemId = parseInt(String(stockId).replace("item-", ""));
-		const item = getAllItems().find((i) => i.id === itemId);
-		if (item) {
-			const allSelected = (item.stocks || []).every((s) => selectedStockIds.has(s.id));
-			(item.stocks || []).forEach((s) => {
-				if (allSelected) selectedStockIds.delete(s.id);
-				else selectedStockIds.add(s.id);
-			});
-		}
-	} else if (selectedStockIds.has(numId)) selectedStockIds.delete(numId);
-	else selectedStockIds.add(numId);
-	_syncBatchUI();
-}
-function selectAllStocks() {
-	const allStocks = getFilteredInventoryItems().flatMap((i) => i.stocks || []);
-	if (allStocks.length > 0 && allStocks.every((s) => selectedStockIds.has(s.id))) selectedStockIds.clear();
-	else allStocks.forEach((s) => selectedStockIds.add(s.id));
-	_syncBatchUI();
-}
-function _allSelected() {
-	const allStocks = getFilteredInventoryItems().flatMap((i) => i.stocks || []);
-	return allStocks.length > 0 && allStocks.every((s) => selectedStockIds.has(s.id));
-}
-function _syncBatchUI() {
-	document.getElementById("batch-num").textContent = selectedStockIds.size;
-	document.getElementById("batch-confirm").disabled = selectedStockIds.size === 0;
-	document.getElementById("batch-bar").classList.toggle("is-open", selectedStockIds.size > 0);
-	renderInventoryView();
-}
-function cancelBatch() {
-	selectedStockIds.clear();
-	document.getElementById("batch-bar").classList.remove("is-open");
-	document.getElementById("batch-cabinet").value = "";
-	document.getElementById("batch-sub").value = "";
-	renderInventoryView();
-}
-function showBatchConfirm() {
-	var cab = document.getElementById("batch-cabinet").value;
-	if (!cab) {
-		toast("⚠️ 請先選擇目標櫃子");
-		return;
-	}
-	var sub = document.getElementById("batch-sub").value.trim();
-	var target = sub ? cab + " | " + sub : cab;
-	var targetDisplay = target;
-	document.getElementById("batch-confirm-count").textContent = selectedStockIds.size;
-	document.getElementById("batch-confirm-loc").textContent = targetDisplay;
-	var details = [];
-	getAllItems().forEach(function(item) {
-		(item.stocks || []).forEach(function(s) {
-			if (selectedStockIds.has(s.id)) details.push("<div class=\"modal-item-row\"><span>" + esc(item.brand) + " " + esc(item.name) + "</span><span class=\"modal-item-from\">" + esc(s.location) + " → <b class=\"modal-item-to\">" + esc(target) + "</b></span></div>");
-		});
-	});
-	document.getElementById("batch-confirm-items").innerHTML = details.join("");
-	document.getElementById("batch-confirm-modal").classList.add("is-open");
-}
-function closeBatchConfirm() {
-	document.getElementById("batch-confirm-modal").classList.remove("is-open");
-}
-async function submitBatchLocation() {
-	var cab = document.getElementById("batch-cabinet").value;
-	var sub = document.getElementById("batch-sub").value.trim();
-	var target = sub ? cab + " | " + sub : cab;
-	var targetDisplay = target;
-	closeBatchConfirm();
-	try {
-		await apiFetch("/api/stocks/batch-location", {
-			method: "POST",
-			json: {
-				stock_ids: Array.from(selectedStockIds),
-				new_location: target
-			},
-			fallback: "批次更新失敗"
-		});
-		toast("✅ 已將 " + selectedStockIds.size + " 笌位置改為「" + targetDisplay + "」");
-		cancelBatch();
-		await loadData();
-	} catch (e) {
-		toast("⚠️ " + e.message, "error");
-	}
-}
-//#endregion
-//#region static/js/features/inventory/transfer-modal.js
-var transfer_modal_exports = /* @__PURE__ */ __exportAll({
-	closeTransferModal: () => closeTransferModal,
-	openTransferModal: () => openTransferModal,
-	submitTransfer: () => submitTransfer
-});
-var transferItemId = null;
-var transferItemSnapshot = null;
-var transferSubmitting = false;
-/**
-* 開啟指定品項的調撥對話框，並顯示使用者可讀的庫存區名稱。
-* @param {number|string} itemId 庫存品項識別碼。
-* @returns {void}
-*/
-function openTransferModal(itemId) {
-	if (transferSubmitting) return;
-	const item = (getAllItems() || []).find((i) => Number(i.id) === Number(itemId));
-	if (!item) {
-		toast("找不到要調撥的品項", "error");
-		return;
-	}
-	transferItemId = item.id;
-	transferItemSnapshot = item;
-	const submitBtn = document.getElementById("transfer-submit");
-	if (submitBtn) {
-		submitBtn.disabled = false;
-		submitBtn.textContent = "✅ 確認調撥";
-	}
-	const modal = document.getElementById("transfer-modal");
-	document.getElementById("transfer-item-name").textContent = item.name || "";
-	document.getElementById("transfer-item-meta").textContent = `${item.brand || ""} ${item.code || ""} · 目前 ${inventorySiteLabel(item.site || appState.currentSite)}`.trim();
-	const target = document.getElementById("transfer-target-site");
-	target.replaceChildren();
-	INVENTORY_SITES.filter((site) => site !== (item.site || appState.currentSite)).forEach((site) => {
-		const option = document.createElement("option");
-		option.value = site;
-		option.textContent = {
-			office: "🏢 ",
-			warehouse: "🏭 ",
-			van: "🚐 ",
-			truck: "🚚 "
-		}[site] + inventorySiteLabel(site);
-		target.appendChild(option);
-	});
-	const source = document.getElementById("transfer-source-location");
-	source.replaceChildren();
-	const allOption = document.createElement("option");
-	allOption.value = "__ALL__";
-	allOption.textContent = "全部位置";
-	source.appendChild(allOption);
-	(item.stocks || []).forEach((stock) => {
-		const option = document.createElement("option");
-		option.value = stock.location || "";
-		option.textContent = `${stock.location || "未標示"}（可用 ${stock.qty || 0}）`;
-		source.appendChild(option);
-	});
-	source.value = item.stocks && item.stocks.length ? item.stocks[0].location || "" : "__ALL__";
-	document.getElementById("transfer-qty").value = "";
-	document.getElementById("transfer-target-location").value = "";
-	document.getElementById("transfer-error").textContent = "";
-	modal.classList.add("is-open");
-	modal.setAttribute("aria-hidden", "false");
-}
-function closeTransferModal(force) {
-	if (transferSubmitting && !force) return;
-	const modal = document.getElementById("transfer-modal");
-	if (!modal) return;
-	modal.classList.remove("is-open");
-	modal.setAttribute("aria-hidden", "true");
-	transferItemId = null;
-	transferItemSnapshot = null;
-}
-function parseTransferQty(raw, unit) {
-	const validation = Qty.validFor(raw, Qty.inputTypeOf(unit));
-	if (!validation.ok) return {
-		ok: false,
-		error: validation.error || "請輸入有效的調撥數量"
-	};
-	if (validation.value <= 0) return {
-		ok: false,
-		error: "請輸入大於 0 的數量"
-	};
-	return {
-		ok: true,
-		value: validation.value
-	};
-}
-async function submitTransfer() {
-	if (!transferItemId || transferSubmitting) return;
-	const error = document.getElementById("transfer-error");
-	const submitBtn = document.getElementById("transfer-submit");
-	const parsedQty = parseTransferQty(document.getElementById("transfer-qty").value.trim(), transferItemSnapshot ? transferItemSnapshot.unit : "");
-	if (!parsedQty.ok) {
-		error.textContent = parsedQty.error;
-		return;
-	}
-	const qty = parsedQty.value;
-	const payload = {
-		item_id: transferItemId,
-		target_site: document.getElementById("transfer-target-site").value,
-		qty,
-		source_location: (function() {
-			const sourceLocationValue = document.getElementById("transfer-source-location").value;
-			return sourceLocationValue === "__ALL__" ? null : sourceLocationValue;
-		})(),
-		target_location: document.getElementById("transfer-target-location").value.trim()
-	};
-	transferSubmitting = true;
-	if (submitBtn) {
-		submitBtn.disabled = true;
-		submitBtn.textContent = "調撥中…";
-	}
-	try {
-		await apiFetch("/api/inventory/transfers", {
-			method: "POST",
-			json: payload,
-			fallback: "調撥失敗"
-		});
-		closeTransferModal(true);
-		toast("庫存調撥完成", "success");
-		if (appState.currentTab === "inventory") await loadInventoryPage(getInventoryMeta().page || 1);
-		else await loadData({ full: true });
-	} catch (e) {
-		error.textContent = e.message || "調撥失敗，請稍後再試";
-	} finally {
-		transferSubmitting = false;
-		if (submitBtn) {
-			submitBtn.disabled = false;
-			submitBtn.textContent = "✅ 確認調撥";
-		}
-	}
-}
-//#endregion
-//#region static/js/features/inventory/actions.js
-var actions_exports$3 = /* @__PURE__ */ __exportAll({
-	buildInventoryItemActionMenu: () => buildInventoryItemActionMenu,
-	closeInventoryActionMenus: () => closeInventoryActionMenus,
-	closeMoreActions: () => closeMoreActions,
-	deleteItem: () => deleteItem,
-	initInventoryActions: () => initInventoryActions,
-	openInventoryActionMenu: () => openInventoryActionMenu,
-	openItemSheet: () => openItemSheet,
-	toggleMoreActions: () => toggleMoreActions
-});
-function getInventoryItemActions(itemId, isViewer, includePhoto) {
-	if (isViewer) return [];
-	const actions = [{
-		key: "edit",
-		icon: "✏️",
-		label: "編輯品項",
-		fn: () => openEditModal(itemId)
-	}];
-	if (includePhoto !== false) actions.push({
-		key: "photo",
-		icon: "📷",
-		label: "更換照片",
-		fn: () => openEditModal(itemId)
-	});
-	if (hasPerm("stock-mgmt")) actions.push({
-		key: "transfer",
-		icon: "🔄",
-		label: "調撥庫存",
-		fn: () => openTransferModal(itemId)
-	});
-	actions.push({
-		key: "delete",
-		icon: "🗑",
-		label: "刪除品項",
-		cls: "del",
-		fn: () => deleteItem(itemId)
-	});
-	return actions;
-}
-function buildInventoryItemActionMenu(itemId, isViewer) {
-	const actions = getInventoryItemActions(itemId, isViewer, false);
-	if (!actions.length) return "";
-	return "<div class=\"inventory-action-menu\" data-role=\"inventory-action-menu\"><button type=\"button\" class=\"inventory-action-trigger\" aria-label=\"更多操作\" data-action=\"inventory-menu-open\"><span class=\"inventory-action-trigger-icon\" aria-hidden=\"true\">⋮</span><span class=\"inventory-action-trigger-label\">更多操作</span></button><div class=\"inventory-action-dropdown\" data-role=\"inventory-action-dropdown\">" + actions.map((a) => {
-		return "<button class=\"inventory-action-item" + (a.cls ? " " + a.cls : "") + "\" data-action=\"inventory-menu-" + a.key + "\" data-id=\"" + itemId + "\">" + a.icon + " " + a.label + "</button>";
-	}).join("") + "</div></div>";
-}
-/**
-* 刪除材料；失敗時將結構化驗證內容轉為可讀訊息。
-* @param {number} itemId 材料識別碼。
-* @returns {Promise<void>} 刪除與清單更新流程完成後解析。
-*/
-async function deleteItem(itemId) {
-	if (!confirm("確定刪除這個材料？會一併刪除它的庫存、照片與異動紀錄，無法恢復。")) return;
-	try {
-		await apiFetch(`/api/items/${itemId}`, {
-			method: "DELETE",
-			fallback: "刪除失敗"
-		});
-		await loadData();
-	} catch (e) {
-		alert(e.status ? e.message : "刪除失敗：" + e.message);
-	}
-}
-function openItemSheet(itemId) {
-	const item = getAllItems().find((i) => i.id === itemId);
-	if (!item) return;
-	const actions = getInventoryItemActions(itemId, !(hasPerm("item-mgmt") || hasPerm("stock-mgmt") || hasPerm("photo")));
-	openSheet(`${item.brand} ${item.name}`, actions);
-}
-function toggleMoreActions() {
-	var dd = document.getElementById("moreActionsDropdown");
-	if (dd) dd.classList.toggle("is-open");
-}
-function closeMoreActions() {
-	var dd = document.getElementById("moreActionsDropdown");
-	if (dd) dd.classList.remove("is-open");
-}
-function openInventoryActionMenu(button, event) {
-	if (event) event.stopPropagation();
-	document.querySelectorAll("[data-role=\"inventory-action-dropdown\"].is-open").forEach(function(el) {
-		el.classList.remove("is-open");
-	});
-	var menu = button && button.parentElement ? button.parentElement.querySelector("[data-role=\"inventory-action-dropdown\"]") : null;
-	if (menu) menu.classList.toggle("is-open");
-}
-function closeInventoryActionMenus() {
-	document.querySelectorAll("[data-role=\"inventory-action-dropdown\"].is-open").forEach(function(el) {
-		el.classList.remove("is-open");
-	});
-}
-function initInventoryActions() {
-	document.addEventListener("click", function(e) {
-		if (!e.target.closest("[data-role=\"more-actions\"]")) closeMoreActions();
-		if (!e.target.closest("[data-role=\"inventory-action-menu\"]")) closeInventoryActionMenus();
-	});
-}
-//#endregion
 //#region static/js/features/inventory/location-adjustments.js
 var location_adjustments_exports = /* @__PURE__ */ __exportAll({
 	cancelStockLocationPicker: () => cancelStockLocationPicker,
@@ -10788,6 +10448,346 @@ function updateSaveBar() {
 		bar.classList.add("is-open");
 		document.getElementById("pending-count").textContent = n;
 	} else bar.classList.remove("is-open");
+}
+//#endregion
+//#region static/js/features/inventory/batch-location.js
+var batch_location_exports = /* @__PURE__ */ __exportAll({
+	_allSelected: () => _allSelected,
+	cancelBatch: () => cancelBatch,
+	closeBatchConfirm: () => closeBatchConfirm,
+	selectAllStocks: () => selectAllStocks,
+	selectedStockIds: () => selectedStockIds,
+	showBatchConfirm: () => showBatchConfirm,
+	submitBatchLocation: () => submitBatchLocation,
+	toggleBatchMode: () => toggleBatchMode,
+	toggleStockSelect: () => toggleStockSelect
+});
+var selectedStockIds = /* @__PURE__ */ new Set();
+function toggleBatchMode() {
+	inventoryState.batchMode = !inventoryState.batchMode;
+	selectedStockIds.clear();
+	var bt = document.getElementById("batch-toggle");
+	if (bt) bt.classList.toggle("is-active", inventoryState.batchMode);
+	document.getElementById("batch-num").textContent = 0;
+	document.getElementById("batch-confirm").disabled = true;
+	if (inventoryState.batchMode) document.getElementById("batch-bar").classList.add("is-open");
+	else document.getElementById("batch-bar").classList.remove("is-open");
+	renderInventoryView();
+}
+function toggleStockSelect(stockId) {
+	const numId = Number(stockId);
+	if (String(stockId).startsWith("item-")) {
+		const itemId = parseInt(String(stockId).replace("item-", ""));
+		const item = getAllItems().find((i) => i.id === itemId);
+		if (item) {
+			const allSelected = (item.stocks || []).every((s) => selectedStockIds.has(s.id));
+			(item.stocks || []).forEach((s) => {
+				if (allSelected) selectedStockIds.delete(s.id);
+				else selectedStockIds.add(s.id);
+			});
+		}
+	} else if (selectedStockIds.has(numId)) selectedStockIds.delete(numId);
+	else selectedStockIds.add(numId);
+	_syncBatchUI();
+}
+function selectAllStocks() {
+	const allStocks = getFilteredInventoryItems().flatMap((i) => i.stocks || []);
+	if (allStocks.length > 0 && allStocks.every((s) => selectedStockIds.has(s.id))) selectedStockIds.clear();
+	else allStocks.forEach((s) => selectedStockIds.add(s.id));
+	_syncBatchUI();
+}
+function _allSelected() {
+	const allStocks = getFilteredInventoryItems().flatMap((i) => i.stocks || []);
+	return allStocks.length > 0 && allStocks.every((s) => selectedStockIds.has(s.id));
+}
+function _syncBatchUI() {
+	document.getElementById("batch-num").textContent = selectedStockIds.size;
+	document.getElementById("batch-confirm").disabled = selectedStockIds.size === 0;
+	document.getElementById("batch-bar").classList.toggle("is-open", selectedStockIds.size > 0);
+	renderInventoryView();
+}
+function cancelBatch() {
+	selectedStockIds.clear();
+	document.getElementById("batch-bar").classList.remove("is-open");
+	document.getElementById("batch-cabinet").value = "";
+	document.getElementById("batch-sub").value = "";
+	renderInventoryView();
+}
+function showBatchConfirm() {
+	var cab = document.getElementById("batch-cabinet").value;
+	if (!cab) {
+		toast("⚠️ 請先選擇目標櫃子");
+		return;
+	}
+	var sub = document.getElementById("batch-sub").value.trim();
+	var target = sub ? cab + " | " + sub : cab;
+	var targetDisplay = target;
+	document.getElementById("batch-confirm-count").textContent = selectedStockIds.size;
+	document.getElementById("batch-confirm-loc").textContent = targetDisplay;
+	var details = [];
+	getAllItems().forEach(function(item) {
+		(item.stocks || []).forEach(function(s) {
+			if (selectedStockIds.has(s.id)) details.push("<div class=\"modal-item-row\"><span>" + esc(item.brand) + " " + esc(item.name) + "</span><span class=\"modal-item-from\">" + esc(s.location) + " → <b class=\"modal-item-to\">" + esc(target) + "</b></span></div>");
+		});
+	});
+	document.getElementById("batch-confirm-items").innerHTML = details.join("");
+	document.getElementById("batch-confirm-modal").classList.add("is-open");
+}
+function closeBatchConfirm() {
+	document.getElementById("batch-confirm-modal").classList.remove("is-open");
+}
+async function submitBatchLocation() {
+	var cab = document.getElementById("batch-cabinet").value;
+	var sub = document.getElementById("batch-sub").value.trim();
+	var target = sub ? cab + " | " + sub : cab;
+	var targetDisplay = target;
+	closeBatchConfirm();
+	try {
+		await apiFetch("/api/stocks/batch-location", {
+			method: "POST",
+			json: {
+				stock_ids: Array.from(selectedStockIds),
+				new_location: target
+			},
+			fallback: "批次更新失敗"
+		});
+		toast("✅ 已將 " + selectedStockIds.size + " 笌位置改為「" + targetDisplay + "」");
+		cancelBatch();
+		await loadData();
+	} catch (e) {
+		toast("⚠️ " + e.message, "error");
+	}
+}
+//#endregion
+//#region static/js/features/inventory/transfer-modal.js
+var transfer_modal_exports = /* @__PURE__ */ __exportAll({
+	closeTransferModal: () => closeTransferModal,
+	openTransferModal: () => openTransferModal,
+	submitTransfer: () => submitTransfer
+});
+var transferItemId = null;
+var transferItemSnapshot = null;
+var transferSubmitting = false;
+/**
+* 開啟指定品項的調撥對話框，並顯示使用者可讀的庫存區名稱。
+* @param {number|string} itemId 庫存品項識別碼。
+* @returns {void}
+*/
+function openTransferModal(itemId) {
+	if (transferSubmitting) return;
+	const item = (getAllItems() || []).find((i) => Number(i.id) === Number(itemId));
+	if (!item) {
+		toast("找不到要調撥的品項", "error");
+		return;
+	}
+	transferItemId = item.id;
+	transferItemSnapshot = item;
+	const submitBtn = document.getElementById("transfer-submit");
+	if (submitBtn) {
+		submitBtn.disabled = false;
+		submitBtn.textContent = "✅ 確認調撥";
+	}
+	const modal = document.getElementById("transfer-modal");
+	document.getElementById("transfer-item-name").textContent = item.name || "";
+	document.getElementById("transfer-item-meta").textContent = `${item.brand || ""} ${item.code || ""} · 目前 ${inventorySiteLabel(item.site || appState.currentSite)}`.trim();
+	const target = document.getElementById("transfer-target-site");
+	target.replaceChildren();
+	INVENTORY_SITES.filter((site) => site !== (item.site || appState.currentSite)).forEach((site) => {
+		const option = document.createElement("option");
+		option.value = site;
+		option.textContent = {
+			office: "🏢 ",
+			warehouse: "🏭 ",
+			van: "🚐 ",
+			truck: "🚚 "
+		}[site] + inventorySiteLabel(site);
+		target.appendChild(option);
+	});
+	const source = document.getElementById("transfer-source-location");
+	source.replaceChildren();
+	const allOption = document.createElement("option");
+	allOption.value = "__ALL__";
+	allOption.textContent = "全部位置";
+	source.appendChild(allOption);
+	(item.stocks || []).forEach((stock) => {
+		const option = document.createElement("option");
+		option.value = stock.location || "";
+		option.textContent = `${stock.location || "未標示"}（可用 ${stock.qty || 0}）`;
+		source.appendChild(option);
+	});
+	source.value = item.stocks && item.stocks.length ? item.stocks[0].location || "" : "__ALL__";
+	document.getElementById("transfer-qty").value = "";
+	document.getElementById("transfer-target-location").value = "";
+	document.getElementById("transfer-error").textContent = "";
+	modal.classList.add("is-open");
+	modal.setAttribute("aria-hidden", "false");
+}
+function closeTransferModal(force) {
+	if (transferSubmitting && !force) return;
+	const modal = document.getElementById("transfer-modal");
+	if (!modal) return;
+	modal.classList.remove("is-open");
+	modal.setAttribute("aria-hidden", "true");
+	transferItemId = null;
+	transferItemSnapshot = null;
+}
+function parseTransferQty(raw, unit) {
+	const validation = Qty.validFor(raw, Qty.inputTypeOf(unit));
+	if (!validation.ok) return {
+		ok: false,
+		error: validation.error || "請輸入有效的調撥數量"
+	};
+	if (validation.value <= 0) return {
+		ok: false,
+		error: "請輸入大於 0 的數量"
+	};
+	return {
+		ok: true,
+		value: validation.value
+	};
+}
+async function submitTransfer() {
+	if (!transferItemId || transferSubmitting) return;
+	const error = document.getElementById("transfer-error");
+	const submitBtn = document.getElementById("transfer-submit");
+	const parsedQty = parseTransferQty(document.getElementById("transfer-qty").value.trim(), transferItemSnapshot ? transferItemSnapshot.unit : "");
+	if (!parsedQty.ok) {
+		error.textContent = parsedQty.error;
+		return;
+	}
+	const qty = parsedQty.value;
+	const payload = {
+		item_id: transferItemId,
+		target_site: document.getElementById("transfer-target-site").value,
+		qty,
+		source_location: (function() {
+			const sourceLocationValue = document.getElementById("transfer-source-location").value;
+			return sourceLocationValue === "__ALL__" ? null : sourceLocationValue;
+		})(),
+		target_location: document.getElementById("transfer-target-location").value.trim()
+	};
+	transferSubmitting = true;
+	if (submitBtn) {
+		submitBtn.disabled = true;
+		submitBtn.textContent = "調撥中…";
+	}
+	try {
+		await apiFetch("/api/inventory/transfers", {
+			method: "POST",
+			json: payload,
+			fallback: "調撥失敗"
+		});
+		closeTransferModal(true);
+		toast("庫存調撥完成", "success");
+		if (appState.currentTab === "inventory") await loadInventoryPage(getInventoryMeta().page || 1);
+		else await loadData({ full: true });
+	} catch (e) {
+		error.textContent = e.message || "調撥失敗，請稍後再試";
+	} finally {
+		transferSubmitting = false;
+		if (submitBtn) {
+			submitBtn.disabled = false;
+			submitBtn.textContent = "✅ 確認調撥";
+		}
+	}
+}
+//#endregion
+//#region static/js/features/inventory/actions.js
+var actions_exports$3 = /* @__PURE__ */ __exportAll({
+	buildInventoryItemActionMenu: () => buildInventoryItemActionMenu,
+	closeInventoryActionMenus: () => closeInventoryActionMenus,
+	closeMoreActions: () => closeMoreActions,
+	deleteItem: () => deleteItem,
+	initInventoryActions: () => initInventoryActions,
+	openInventoryActionMenu: () => openInventoryActionMenu,
+	openItemSheet: () => openItemSheet,
+	toggleMoreActions: () => toggleMoreActions
+});
+function getInventoryItemActions(itemId, isViewer, includePhoto) {
+	if (isViewer) return [];
+	const actions = [{
+		key: "edit",
+		icon: "✏️",
+		label: "編輯品項",
+		fn: () => openEditModal(itemId)
+	}];
+	if (includePhoto !== false) actions.push({
+		key: "photo",
+		icon: "📷",
+		label: "更換照片",
+		fn: () => openEditModal(itemId)
+	});
+	if (hasPerm("stock-mgmt")) actions.push({
+		key: "transfer",
+		icon: "🔄",
+		label: "調撥庫存",
+		fn: () => openTransferModal(itemId)
+	});
+	actions.push({
+		key: "delete",
+		icon: "🗑",
+		label: "刪除品項",
+		cls: "del",
+		fn: () => deleteItem(itemId)
+	});
+	return actions;
+}
+function buildInventoryItemActionMenu(itemId, isViewer) {
+	const actions = getInventoryItemActions(itemId, isViewer, false);
+	if (!actions.length) return "";
+	return "<div class=\"inventory-action-menu\" data-role=\"inventory-action-menu\"><button type=\"button\" class=\"inventory-action-trigger\" aria-label=\"更多操作\" data-action=\"inventory-menu-open\"><span class=\"inventory-action-trigger-icon\" aria-hidden=\"true\">⋮</span><span class=\"inventory-action-trigger-label\">更多操作</span></button><div class=\"inventory-action-dropdown\" data-role=\"inventory-action-dropdown\">" + actions.map((a) => {
+		return "<button class=\"inventory-action-item" + (a.cls ? " " + a.cls : "") + "\" data-action=\"inventory-menu-" + a.key + "\" data-id=\"" + itemId + "\">" + a.icon + " " + a.label + "</button>";
+	}).join("") + "</div></div>";
+}
+/**
+* 刪除材料；失敗時將結構化驗證內容轉為可讀訊息。
+* @param {number} itemId 材料識別碼。
+* @returns {Promise<void>} 刪除與清單更新流程完成後解析。
+*/
+async function deleteItem(itemId) {
+	if (!confirm("確定刪除這個材料？會一併刪除它的庫存、照片與異動紀錄，無法恢復。")) return;
+	try {
+		await apiFetch(`/api/items/${itemId}`, {
+			method: "DELETE",
+			fallback: "刪除失敗"
+		});
+		await loadData();
+	} catch (e) {
+		alert(e.status ? e.message : "刪除失敗：" + e.message);
+	}
+}
+function openItemSheet(itemId) {
+	const item = getAllItems().find((i) => i.id === itemId);
+	if (!item) return;
+	const actions = getInventoryItemActions(itemId, !(hasPerm("item-mgmt") || hasPerm("stock-mgmt") || hasPerm("photo")));
+	openSheet(`${item.brand} ${item.name}`, actions);
+}
+function toggleMoreActions() {
+	var dd = document.getElementById("moreActionsDropdown");
+	if (dd) dd.classList.toggle("is-open");
+}
+function closeMoreActions() {
+	var dd = document.getElementById("moreActionsDropdown");
+	if (dd) dd.classList.remove("is-open");
+}
+function openInventoryActionMenu(button, event) {
+	if (event) event.stopPropagation();
+	document.querySelectorAll("[data-role=\"inventory-action-dropdown\"].is-open").forEach(function(el) {
+		el.classList.remove("is-open");
+	});
+	var menu = button && button.parentElement ? button.parentElement.querySelector("[data-role=\"inventory-action-dropdown\"]") : null;
+	if (menu) menu.classList.toggle("is-open");
+}
+function closeInventoryActionMenus() {
+	document.querySelectorAll("[data-role=\"inventory-action-dropdown\"].is-open").forEach(function(el) {
+		el.classList.remove("is-open");
+	});
+}
+function initInventoryActions() {
+	document.addEventListener("click", function(e) {
+		if (!e.target.closest("[data-role=\"more-actions\"]")) closeMoreActions();
+		if (!e.target.closest("[data-role=\"inventory-action-menu\"]")) closeInventoryActionMenus();
+	});
 }
 //#endregion
 //#region static/js/features/inventory/list.js
@@ -11718,6 +11718,7 @@ function switchTab(tab) {
 		var sub = document.getElementById("batch-sub");
 		if (sub) sub.value = "";
 	}
+	updateSaveBar();
 	if (tab === "inventory") {
 		if (getInventoryLoadedSite() !== appState.currentSite) {
 			loadInventoryPage(1);

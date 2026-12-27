@@ -780,6 +780,8 @@
 [data-page="inventory"] .item-card.is-pending, [data-page="inventory"] .m-card.is-pending, [data-page="inventory"] .tbl-wrap tr.is-pending td:first-child { box-shadow: inset 4px 0 0 var(--c-primary); }
 [data-page="inventory"] .qty-original { color: var(--c-muted); font-size: var(--fs-13); font-weight: var(--fw-regular); }
 [data-page="inventory"] .inventory-content .is-pending .qty-control .qty-value { width: auto; min-width: 40px; padding: 0 4px; white-space: nowrap; }
+/* 手機數量欄寬度有限：依螢幕寬度限寬，放不下就換行，不擠壓品名 */
+[data-page="inventory"] .inventory-content .m-card.is-pending .qty-control .qty-value { max-width: clamp(40px, 16vw, 64px); white-space: normal; }
 [data-page="inventory"] .tbl-wrap .is-pending .col-qty { white-space: nowrap; }
 [data-page="inventory"]:has(.save-bar.is-open) .content.inventory-content { padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px)); }
 [data-page="inventory"]:has(.batch-bar.is-open) .content.inventory-content { padding-bottom: calc(140px + env(safe-area-inset-bottom, 0px)); }

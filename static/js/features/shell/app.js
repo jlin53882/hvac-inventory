@@ -13,6 +13,7 @@ import { shellState } from './state.js';
 import { loadUnits } from '../../core/units.js';
 import { openExpiryModal } from '../account/password-expiry.js';
 import { renderCalendar } from '../calendar/page.js';
+import { updateSaveBar } from '../inventory/adjust.js';
 import { selectedStockIds } from '../inventory/batch-location.js';
 import { buildDatalists, renderInventory } from '../inventory/list.js';
 import { buildFilterPanel } from '../inventory/filters.js';
@@ -230,6 +231,7 @@ export function switchTab(tab) {
     var sub = document.getElementById('batch-sub');
     if (sub) sub.value = '';
   }
+  updateSaveBar();  // 儲存列只屬於庫存頁：離開時收起，暫存的調整保留到回來
   if (tab === 'inventory') {
     if (getInventoryLoadedSite() !== appState.currentSite) {
       loadInventoryPage(1);
