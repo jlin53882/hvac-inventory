@@ -383,8 +383,108 @@ def test_export_daily_report(client):
     assert ws["B6"].value == "閃紅燈維護"            # 備註無前綴
     assert ws["B12"].value is None                 # 未使用區塊備註清空
     assert ws["B18"].value is None
-    assert ws.column_dimensions["B"].width == 8    # 時間欄依內容估算，並套用最小欄寬
     assert len(ws.merged_cells.ranges) >= 42       # 範本合併格保留
+
+
+def test_export_daily_report_font_and_column_layout(client):
+    """2026-12-27 James：第 2 列起全部 16pt；四個勾選欄同寬且只放得下 ✓；整張印成一頁"""
+    import openpyxl
+    client.post("/api/appointments", json=_appt_body(note="第一行\n第二行\n第三行"))
+    ws = openpyxl.load_workbook(io.BytesIO(client.get("/api/appointments/export?date=2026-08-12").content)).active
+    assert ws["A1"].font.sz == 22                  # 標題維持範本字級
+    # 合併格只有左上角會顯示文字；其餘格讀回時字型不具意義
+    merged = {(r, c) for rng in ws.merged_cells.ranges for r, c in rng.cells} - {
+        (rng.min_row, rng.min_col) for rng in ws.merged_cells.ranges}
+    sizes = {cell.font.sz for row in ws.iter_rows(min_row=2) for cell in row
+             if (cell.row, cell.column) not in merged}
+    assert sizes == {16}
+    width = {c: ws.column_dimensions[c].width for c in "ABCDEFGHIJK"}
+    assert {width[c] for c in "EGIK"} == {4}
+    assert len({width[c] for c in "DFHJ"}) == 1
+    # 16pt 全形字約佔 4 個欄寬單位：最長日期 15.5 字、交代內部事項： 7 字、工程師： 4 字都要放得下
+    assert sum(width[c] for c in "DEFGHIJK") >= 62
+    assert width["A"] + width["B"] >= 28
+    assert width["D"] + width["E"] >= 16
+    assert [ws[f"B{r}"].value for r in (6, 7, 8, 9)] == ["第一行", "第二行", "第三行", None]  # 每行各用一列
+    assert ws.print_area == "'0812'!$A$1:$K$39"
+    assert ws.sheet_properties.pageSetUpPr.fitToPage
+    assert (ws.page_setup.fitToWidth, ws.page_setup.fitToHeight) == (1, 1)
+
+
+def test_export_daily_report_long_text_wraps(client):
+    """客戶名太長改換行、長備註依折行數撐高；太長時不硬縮成一頁"""
+    import openpyxl
+    client.post("/api/appointments", json=_appt_body(client_name="長" * 30, note="備" * 600))
+    ws = openpyxl.load_workbook(io.BytesIO(client.get("/api/appointments/export?date=2026-08-12").content)).active
+    assert ws.column_dimensions["C"].width == 50
+    assert ws["C4"].alignment.wrap_text
+    assert ws.row_dimensions[4].height >= 3 * 21
+    assert "".join(ws[f"B{r}"].value for r in (6, 7, 8, 9)) == "備" * 600     # 分到四列，內容不遺失
+    assert all(ws.row_dimensions[r].height <= 409 for r in range(1, 40))      # Excel 單列高度上限
+    assert ws.page_setup.fitToHeight == 0
+
+
+def test_export_daily_report_many_line_note_and_formula_guard():
+    """41 行備註：分列後逐行保留；分出去的每一格都要有公式注入防護"""
+    import openpyxl
+    from app.services.report import _wrap_lines, build_daily_report
+    event = {"client_name": "客戶", "address": "", "service_type_id": 5, "service_name": "施工",
+             "start_time": "", "end_time": "", "all_day": 0, "note": "\n".join(["=1+1"] * 40 + ["- 帶梯子"])}
+    buf, _ = build_daily_report("2026-12-27", [event] * 5 + [{**event, "client_name": "第六"}])  # 第 6 筆超出範本，不匯出
+    ws = openpyxl.load_workbook(buf).active
+    cells = [ws[f"B{r}"].value for r in (6, 7, 8, 9)]
+    assert sum(len(c.splitlines()) for c in cells) == 41
+    assert all(ws[f"B{r}"].data_type == "s" for r in (6, 7, 8, 9))  # 存成文字，不是公式
+    assert cells[0].startswith("'=1+1") and cells[3].endswith("\n- 帶梯子")  # 後面各行不多出撇號
+    assert "第六" not in str([c.value for row in ws.iter_rows() for c in row])
+    # 欄寬 50 每行只放得下 12 個全形字：49 字要 5 行
+    assert len(_wrap_lines("長" * 49, 50)) == 5
+
+
+def test_export_daily_report_note_block_looks_same_in_other_apps():
+    """2026-12-27 James：備註整列靠左、中間沒有直線、「備註」直排——不依賴 Excel 專屬的顯示方式"""
+    import re
+    import zipfile
+    from openpyxl import load_workbook
+    from app.services.report import build_daily_report
+    buf, _ = build_daily_report("2026-12-27", [])
+    ws = load_workbook(buf).active
+    # 空白日也套用新版面
+    assert ws["A3"].font.sz == 16 and ws.column_dimensions["E"].width == 4
+    assert ws.print_area == "'1227'!$A$1:$K$39" and ws.page_setup.fitToHeight == 1
+    for first in (5, 12, 19, 26, 33):
+        assert ws[f"A{first}"].value == "備\n註"
+        assert ws[f"A{first}"].alignment.textRotation == 0 and ws[f"A{first}"].alignment.wrap_text
+        for row in range(first, first + 5):
+            assert ws[f"B{row}"].alignment.horizontal == "left"
+    # openpyxl 讀回會重算合併格框線，所以直接看檔案裡每格的樣式
+    with zipfile.ZipFile(buf) as z:
+        sheet = z.read("xl/worksheets/sheet1.xml").decode()
+        styles = z.read("xl/styles.xml").decode()
+    borders = re.findall(r"<border>.*?</border>|<border */>", styles.split("<borders", 1)[1].split("</borders>")[0], re.S)
+    xfs = re.findall(r'<xf [^>]*borderId="(\d+)"', styles.split("<cellXfs", 1)[1].split("</cellXfs>")[0])
+    def right(ref):
+        style = int(re.search(rf'<c r="{ref}"[^>]* s="(\d+)"', sheet).group(1))
+        return bool(re.search(r'<right style="', borders[int(xfs[style])]))
+    for row in (5, 9, 12, 33):
+        assert [col for col in "BCDEFGHIJK" if right(f"{col}{row}")] == ["K"]
+    assert [col for col in "DEFGHIJK" if right(f"{col}10")] == ["K"]     # 「工程項目」標題列也一樣
+
+
+def test_export_daily_report_overflow_is_marked():
+    """極端長度（超過 Excel 列高能放的行數）：列高合法，且明確標示內容過長；空白行保留間距"""
+    import openpyxl
+    from app.services.report import OVERFLOW_HINT, build_daily_report
+    event = {"client_name": "客戶", "address": "址" * 1000, "service_type_id": 5, "service_name": "施工",
+             "start_time": "", "end_time": "", "all_day": 0, "note": "\n".join(f"第{i}行" for i in range(100))}
+    buf, _ = build_daily_report("2026-12-27", [event, {**event, "address": "短地址", "note": "甲\n\n乙"}])
+    ws = openpyxl.load_workbook(buf).active
+    assert ws["B5"].value.endswith(OVERFLOW_HINT)
+    assert ws["B9"].value.endswith(OVERFLOW_HINT)
+    assert ws["B6"].value.startswith("第0行\n第1行")
+    assert all(ws.row_dimensions[r].height <= 409 for r in range(1, 40))
+    assert ws["B12"].value == "地址：短地址"
+    assert [ws[f"B{r}"].value for r in (13, 14, 15, 16)] == ["甲", None, "乙", None]
 
 
 def test_export_daily_report_construction_site_check_cols(client):

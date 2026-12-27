@@ -4533,8 +4533,10 @@ var CAL_SERVICE_TONES = {
 	"施工": "blue",
 	"維修": "green",
 	"場勘": "amber",
-	"保養": "purple"
+	"保養": "purple",
+	"安裝": "cyan"
 };
+/** 服務項目的色系；未指定（與沒有專屬顏色的自訂項目）維持灰色 slate。 */
 function calServiceTone(name) {
 	return CAL_SERVICE_TONES[name] || "slate";
 }
@@ -4641,6 +4643,13 @@ function calSetView(view) {
 		btn.setAttribute("aria-pressed", on ? "true" : "false");
 	});
 	if (isList) calScrollListToSelected();
+	else calRevealMonth(monthEl);
+}
+/** 整頁捲動時，從捲到很下面的清單切到月曆：月曆開頭若已被捲過頭，捲回看得到第一週的位置。 */
+function calRevealMonth(monthEl) {
+	if (!monthEl || typeof monthEl.scrollIntoView !== "function") return;
+	const covered = parseFloat(getComputedStyle(monthEl).scrollMarginTop) || 0;
+	if (monthEl.getBoundingClientRect().top < covered) monthEl.scrollIntoView({ block: "start" });
 }
 /** 清單檢視捲到選取日（預設今天）；該月沒有選取日時捲到清單最上面（1 號）。 */
 function calScrollListToSelected() {
@@ -9971,20 +9980,22 @@ async function renderCalendar() {
       </div>
       <div class="cal-reminder" id="cal-reminder" style="display:none"></div>
       <!-- 2026-12-14 改版：標題靠左，上月／今天／下月靠右；清單與月曆兩種檢視共用這一列、圖例與載入狀態 -->
-      <div class="cal-toolbar">
-        <h3 id="cal-month-title" class="cal-toolbar-title"></h3>
-        <div class="cal-month-header">
-          <button class="btn btn--secondary btn--sm btn-sm" data-action="cal-month" data-delta="-1">◀ 上月</button>
-          <button class="btn btn--secondary btn--sm btn-sm cal-today-inline" data-action="cal-today">今天</button>
-          <button class="btn btn--secondary btn--sm btn-sm" data-action="cal-month" data-delta="1">下月 ▶</button>
+      <div class="cal-sticky-bar">
+        <div class="cal-toolbar">
+          <h3 id="cal-month-title" class="cal-toolbar-title"></h3>
+          <div class="cal-month-header">
+            <button class="btn btn--secondary btn--sm btn-sm" data-action="cal-month" data-delta="-1">◀ 上月</button>
+            <button class="btn btn--secondary btn--sm btn-sm cal-today-inline" data-action="cal-today">今天</button>
+            <button class="btn btn--secondary btn--sm btn-sm" data-action="cal-month" data-delta="1">下月 ▶</button>
+          </div>
         </div>
-      </div>
-      <div class="cal-toolbar cal-toolbar-sub">
-        <div class="cal-view-switch" role="group" aria-label="檢視方式">
-          <button type="button" class="btn btn--primary btn--sm btn-sm" data-action="cal-view" data-view="list" aria-pressed="true">清單</button>
-          <button type="button" class="btn btn--secondary btn--sm btn-sm" data-action="cal-view" data-view="month" aria-pressed="false">月曆</button>
+        <div class="cal-toolbar cal-toolbar-sub">
+          <div class="cal-view-switch" role="group" aria-label="檢視方式">
+            <button type="button" class="btn btn--secondary btn--sm btn-sm" data-action="cal-view" data-view="month" aria-pressed="false">月曆</button>
+            <button type="button" class="btn btn--primary btn--sm btn-sm" data-action="cal-view" data-view="list" aria-pressed="true">清單</button>
+          </div>
+          ${isViewer ? "" : "<button class=\"btn btn--export btn--sm cal-export-btn\" id=\"cal-export-btn\" data-action=\"cal-export\">📤 匯出日報表</button>"}
         </div>
-        ${isViewer ? "" : "<button class=\"btn btn--export btn--sm cal-export-btn\" id=\"cal-export-btn\" data-action=\"cal-export\">📤 匯出日報表</button>"}
       </div>
       <div id="cal-load-state" class="cal-load-state" role="status" aria-live="polite"></div>
       <div id="cal-legend" class="cal-legend" aria-label="派工類型圖例"></div>

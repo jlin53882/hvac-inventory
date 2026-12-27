@@ -54,8 +54,10 @@ const CAL_SERVICE_TONES = {
   '維修': 'green',
   '場勘': 'amber',
   '保養': 'purple',
+  '安裝': 'cyan',
 };
 
+/** 服務項目的色系；未指定（與沒有專屬顏色的自訂項目）維持灰色 slate。 */
 export function calServiceTone(name) {
   return CAL_SERVICE_TONES[name] || 'slate';
 }

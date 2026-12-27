@@ -199,9 +199,8 @@ def test_calendar_desktop_dispatch_layout():
     css = read_css_all()
     js = read_calendar_js_all()
     assert "grid-template-columns: minmax(0, 1.65fr) minmax(380px, 1fr)" in css
-    assert "height: calc(100vh - 118px)" in css
+    assert "height: calc(100vh - 118px)" not in css          # 2026-12-27：整頁捲動，不再鎖高度
     assert "grid-template-rows: auto repeat(var(--cal-week-count), minmax(100px, 1fr))" in css
-    assert ".cal-month-card { overflow-y: auto; scrollbar-width: thin; }" in css
     assert "flex: 0 0 auto" in css
     assert "min-height: 22px; height: 22px" in css
     assert ".cal-month-card" in css and ".cal-day-card" in css
@@ -243,7 +242,7 @@ def test_calendar_desktop_cells_keep_room_for_events():
     """Regression: desktop month cells must not shrink below event content."""
     css = read_css_all()
     assert "grid-template-rows: auto repeat(var(--cal-week-count), minmax(100px, 1fr))" in css
-    assert ".cal-month-card { overflow-y: auto; scrollbar-width: thin; }" in css
+    assert ".cal-month-card { overflow-y: auto" not in css
     assert "flex: 0 0 auto" in css
     assert "min-height: 22px; height: 22px" in css
 
@@ -326,7 +325,6 @@ def test_calendar_search_uses_right_panel_mode():
     assert ".cal-day-card.cal-search-mode" in css
     assert ".cal-top-slot" not in css
     assert ".cal-search-top-slot { display: none; }" in css
-    assert "overflow-y: auto" in css
     assert "cal-search-panel-header" in css
     assert "cal-search-item" in css
 
@@ -788,6 +786,7 @@ def test_calendar_list_view_is_default_and_toolbar_order():
     nxt = page.index('data-action="cal-month" data-delta="1"')
     assert title < prev < today < nxt                         # 標題 → 上月 → 今天 → 下月
     assert 'data-action="cal-view" data-view="list"' in page and 'data-action="cal-view" data-view="month"' in page
+    assert page.index('data-view="month"') < page.index('data-view="list"')  # 月曆在左、清單在右（2026-12-27 James）
     assert 'id="cal-list-view"' in page and 'id="cal-main-grid" hidden' in page
     assert "calScrollListToSelected" in page                  # 開頁捲到今天
     # 右下角圓形「＋」與上方「＋ 新增派工」並存；匯出日報表移到共用工具列
@@ -832,3 +831,18 @@ def test_calendar_fallback_sync_label_reports_result():
     assert "export function calFallbackSyncLabel" in sync
     assert "已同步至 ${total} 個 Google 行事曆" in sync
     assert "export function calTeamSyncTone" in sync
+
+
+def test_install_more_and_unspecified_use_distinct_colors():
+    """2026-12-27 James：安裝、「+N 筆」、未指定（灰）三者顏色都不同，也不和其他服務項目撞色（安裝不用紅色系：公司紅色代表休假）。"""
+    import re
+    css = (Path(BASE_DIR) / "static/css/4-pages/calendar.css").read_text(encoding="utf-8")
+    fmt = _calendar_dir_text("format.js")
+    assert "'安裝': 'cyan'" in fmt and "|| 'slate'" in fmt
+    solids = dict(re.findall(r"\.cal-service-(\w+) \{[^}]*--cal-service-solid: var\((--[\w-]+)\)", css))
+    assert solids["slate"] == "--c-muted"                     # 未指定維持灰色
+    assert set(solids) == {"blue", "green", "amber", "purple", "cyan", "slate"}
+    more = re.search(r"\.cal-evt-more \{ background: var\((--[\w-]+)\)", css).group(1)
+    tokens = dict(re.findall(r"(--c-[\w-]+): (#\w+);", (Path(BASE_DIR) / "static/css/0-tokens/tokens.css").read_text(encoding="utf-8")))
+    colors = [tokens[name] for name in [*solids.values(), more]]
+    assert len(set(colors)) == len(colors)

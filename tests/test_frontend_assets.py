@@ -5655,3 +5655,13 @@ def test_wpr_time_text_shows_all_day():
     """每日工作進度的時間文字：全天不可顯示「未指定時間」（codex 第 4 輪 #1）"""
     js = read(js_modules("features/work-progress/format.js"))
     assert "job.all_day || job.start_time === '全天'" in js and "return '全天'" in js
+
+
+def test_calendar_page_scroll_targets_clear_sticky_bar():
+    """2026-12-27：行事曆整頁捲動；所有捲動定位目標都要預留固定工具列高度（含換月後沒有選取日的清單開頭）。"""
+    css = (Path(BASE_DIR) / "static/css/4-pages/calendar.css").read_text(encoding="utf-8")
+    js = (Path(BASE_DIR) / "static/js/features/calendar/view-mode.js").read_text(encoding="utf-8")
+    for target in (".cal-list-view", ".cal-list-day", ".cal-main-grid"):
+        rules = [line for line in css.splitlines() if f"{target} {{" in line]
+        assert any("scroll-margin-top: var(--cal-sticky-bottom, 64px)" in line for line in rules), target
+    assert "calRevealMonth(monthEl)" in js

@@ -23,6 +23,14 @@ export function calSetView(view) {
     btn.setAttribute('aria-pressed', on ? 'true' : 'false');
   });
   if (isList) calScrollListToSelected();
+  else calRevealMonth(monthEl);
+}
+
+/** 整頁捲動時，從捲到很下面的清單切到月曆：月曆開頭若已被捲過頭，捲回看得到第一週的位置。 */
+function calRevealMonth(monthEl) {
+  if (!monthEl || typeof monthEl.scrollIntoView !== 'function') return;
+  const covered = parseFloat(getComputedStyle(monthEl).scrollMarginTop) || 0;  // 標頭／固定工具列遮住的高度
+  if (monthEl.getBoundingClientRect().top < covered) monthEl.scrollIntoView({ block: 'start' });
 }
 
 /** 清單檢視捲到選取日（預設今天）；該月沒有選取日時捲到清單最上面（1 號）。 */

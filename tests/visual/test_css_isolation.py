@@ -292,3 +292,42 @@ def test_prepared_mobile_kit_subitems_toggle_and_long_unit(page, live_server, vi
     page.click("#t-kit .kit-subitems-toggle")
     assert _computed(page, "#t-kit .kit-subitems-list", "display") == "none"
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "超長單位造成橫向捲動"
+
+
+def test_calendar_scrolls_with_page(page, live_server):
+    """2026-12-27 James：行事曆整頁一起捲動；月曆／清單／明細沒有內層捲軸，今天的日期不被標頭或工具列遮住。"""
+    harness.open_tab(page, live_server, "calendar")
+    inner = """() => ['.cal-list-view', '.cal-month-card', '.cal-day-card', '.cal-search-list']
+        .map(q => document.querySelector(q)).filter(e => e && e.offsetParent !== null)
+        .filter(e => /auto|scroll/.test(getComputedStyle(e).overflowY) || e.scrollHeight > e.clientHeight + 1)
+        .map(e => e.className)"""
+    visible_top = """sel => {
+        const bar = document.querySelector('.cal-sticky-bar');
+        const covers = [document.querySelector('.header'), ...(getComputedStyle(bar).position === 'sticky' ? [bar] : [])];
+        return document.querySelector(sel).getBoundingClientRect().top - Math.max(...covers.map(e => e.getBoundingClientRect().bottom));
+    }"""
+    assert page.evaluate(inner) == []
+    assert page.evaluate("document.documentElement.scrollHeight > window.innerHeight + 500")
+    assert page.evaluate(visible_top, ".cal-list-day.is-today .cal-list-date") >= 0
+
+    # 換到沒有選取日的月份：從 1 號開始看，日期不被遮住；按「今天」回到今天
+    first_date = ".cal-list-day .cal-list-date"
+    for delta, title in (("1", "2026 年 10 月"), ("-1", "2026 年 9 月"), ("-1", "2026 年 8 月")):
+        page.locator(f'[data-action="cal-month"][data-delta="{delta}"]').evaluate("el => el.click()")
+        page.wait_for_function("t => document.getElementById('cal-month-title').innerText === t", arg=title)
+        page.wait_for_load_state("networkidle")
+        if title != "2026 年 9 月":
+            assert 0 <= page.evaluate(visible_top, first_date) <= 60, title
+    page.locator('[data-action="cal-today"]').evaluate("el => el.click()")
+    page.wait_for_selector(".cal-list-day.is-today")
+    page.wait_for_load_state("networkidle")
+    assert page.evaluate(visible_top, ".cal-list-day.is-today .cal-list-date") >= 0
+
+    # 清單捲到最底再切月曆：看得到第一週，且整頁可捲到最後一週
+    page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
+    page.locator('[data-action="cal-view"][data-view="month"]').evaluate("el => el.click()")
+    assert page.evaluate(inner) == []
+    assert page.evaluate(visible_top, "#cal-grid .cal-weekday") >= 0
+    page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
+    last = page.evaluate("[...document.querySelectorAll('#cal-grid .cal-cell')].pop().getBoundingClientRect().bottom")
+    assert last <= page.evaluate("window.innerHeight")
