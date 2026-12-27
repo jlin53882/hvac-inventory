@@ -3816,7 +3816,7 @@ def test_mobile_inventory_card_does_not_inherit_desktop_flex_row_layout():
     """手機 m-card 不可帶 .item-card，否則 desktop flex row 會把底部出庫列擠到右邊。"""
     js = read(INVENTORY_RENDER_JS)
     css = read_css_all()
-    assert "cardClass: isZero ? 'danger' : (isLow ? 'warn' : '')" in js
+    assert "cardClass: (isZero ? 'danger' : (isLow ? 'warn' : '')) + pendingClass(i)" in js
     assert 'cardClass: cardClass' not in js
     assert '.item-card.warn, .m-card.warn' in css
     assert '.item-card.danger, .m-card.danger' in css

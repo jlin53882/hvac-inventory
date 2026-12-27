@@ -186,8 +186,11 @@
 
 <!-- 儲存列 -->
 <div class="save-bar" id="save-bar">
-  <div class="stat">修改 <b id="pending-count">0</b> 項</div>
-  <button class="btn btn--primary btn--md btn-save" id="btn-save" data-action="inventory-save-all">💾 全部儲存</button>
+  <div class="stat">已修改 <b id="pending-count">0</b> 項</div>
+  <div class="save-btns">
+    <button class="btn btn--secondary btn--md" id="btn-discard" data-action="inventory-discard-all">放棄</button>
+    <button class="btn btn--primary btn--md btn-save" id="btn-save" data-action="inventory-save-all">💾 全部儲存</button>
+  </div>
 </div>
 
 <div class="toast" id="toast"></div>

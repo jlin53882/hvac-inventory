@@ -1,7 +1,7 @@
 // 庫存管理系統 - 庫存數量增減、儲存列與「全部儲存」
 
 import { apiFetch } from '../../core/api-client.js';
-import { loadData } from '../shell/data-refresh.js';
+import { loadData, renderInventoryView } from '../shell/data-refresh.js';
 import { Qty } from '../../core/qty.js';
 import { INVENTORY_PENDING_ITEMS, appState, pending, pendingByStock } from '../../core/state.js';
 import { getAllItems } from '../../core/inventory-read-model.js';
@@ -20,7 +20,9 @@ export async function saveAll() {
   if (!ids.length) return;
   inventoryState.savingAll = true;
   const button = document.getElementById('btn-save');
+  const discardButton = document.getElementById('btn-discard');
   if (button) button.disabled = true;
+  if (discardButton) discardButton.disabled = true;
   let ok = 0;
   let fail = 0;
   try {
@@ -79,7 +81,24 @@ export async function saveAll() {
   } finally {
     inventoryState.savingAll = false;
     if (button) button.disabled = false;
+    if (discardButton) discardButton.disabled = false;
   }
+}
+
+/**
+ * Drop every unsaved quantity adjustment after confirmation; saved stock is untouched.
+ * @returns {void}
+ */
+export function discardAll() {
+  if (inventoryState.savingAll) return;
+  const count = Object.keys(pending).length;
+  if (!count) return;
+  if (!confirm(`確定要放棄 ${count} 項未儲存的數量調整嗎？數量會回到調整前。`)) return;
+  [pending, pendingByStock, INVENTORY_PENDING_ITEMS].forEach(function(store) {
+    Object.keys(store).forEach(function(key) { delete store[key]; });
+  });
+  renderInventoryView();
+  toast('已放棄未儲存的數量調整', 'info');
 }
 
 

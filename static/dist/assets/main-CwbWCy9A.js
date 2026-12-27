@@ -1910,6 +1910,7 @@ var card_exports = /* @__PURE__ */ __exportAll({
 	buildNoteHTML: () => buildNoteHTML,
 	buildQtyControl: () => buildQtyControl,
 	buildQtyNum: () => buildQtyNum,
+	buildQtyOriginal: () => buildQtyOriginal,
 	buildThumb: () => buildThumb,
 	mobileCardShell: () => mobileCardShell,
 	photoSrc: () => photoSrc
@@ -1952,12 +1953,15 @@ function buildNoteHTML(locs) {
 	const showLocationContext = list.length > 1;
 	return notes.map((s) => `<div class="item-note"><span class="item-note-label">${buildStockNoteLabelHTML(s, showLocationContext)}: </span><span class="item-note-text">${esc(s.note)}</span></div>`).join("");
 }
+function buildQtyOriginal(original, delta) {
+	return delta ? `<s class="qty-original" title="調整前">${esc(original)}</s> ` : "";
+}
 function buildQtyControl(opts) {
-	const { id, display, unit, isZero, delta, viewer } = opts;
+	const { id, display, original, unit, isZero, delta, viewer } = opts;
 	if (viewer) return `<div class="qty-num">${display}</div><div class="qty-unit">${esc(unit)}</div>`;
 	return `<div class="qty-control">
     <button class="qty-btn qty-minus" data-action="inventory-qty-change" data-id="${id}" data-delta="-1" ${isZero && delta <= 0 ? "disabled" : ""}>−</button>
-    <div class="qty-value" data-action="inventory-qty-quickset" data-id="${id}" title="點數字可輸入">${display}<span class="unit"> ${esc(unit)}</span></div>
+    <div class="qty-value" data-action="inventory-qty-quickset" data-id="${id}" title="點數字可輸入">${buildQtyOriginal(original, delta)}${display}<span class="unit"> ${esc(unit)}</span></div>
     <button class="qty-btn qty-plus" data-action="inventory-qty-change" data-id="${id}" data-delta="1">+</button>
   </div>`;
 }
@@ -10048,6 +10052,404 @@ async function renderCalendar() {
 	}
 }
 //#endregion
+//#region static/js/features/inventory/location-adjustments.js
+var location_adjustments_exports = /* @__PURE__ */ __exportAll({
+	cancelStockLocationPicker: () => cancelStockLocationPicker,
+	openStockLocationPicker: () => openStockLocationPicker,
+	queueInventoryAdjustment: () => queueInventoryAdjustment,
+	queueStockLocationAdjustment: () => queueStockLocationAdjustment
+});
+/**
+* Queue a quantity change with explicit multi-location targeting and save-in-flight protection.
+* @param {Object} item - Inventory item with its persisted stock rows.
+* @param {number} delta - Signed quantity change to queue.
+* @returns {void}
+*/
+function queueInventoryAdjustment(item, delta) {
+	if (inventoryState.savingAll) {
+		toast("儲存中，請稍後再調整。", "info");
+		return;
+	}
+	const amount = Math.round(Number(delta) * 1e3) / 1e3;
+	if (!Number.isFinite(amount) || amount === 0) return;
+	const stocks = Array.isArray(item.stocks) ? item.stocks : [];
+	if (amount > 0 && stocks.length > 1) {
+		openStockLocationPicker(item, amount);
+		return;
+	}
+	if (applyPendingInventoryAdjustment(item, amount, null)) renderInventoryView();
+}
+/**
+* Update the pending net delta and preserve selected stock allocations for saving.
+* @param {Object} item - Inventory item whose aggregate quantity is changing.
+* @param {number} delta - Signed quantity change.
+* @param {number|null} stockId - Persisted target stock ID for a selected addition.
+* @returns {boolean} Whether the pending change was accepted.
+*/
+function applyPendingInventoryAdjustment(item, delta, stockId) {
+	const itemId = String(item.id);
+	const next = Math.round(((Number(pending[itemId]) || 0) + delta) * 1e3) / 1e3;
+	if (Number(item.qty) + next < 0) return false;
+	if (delta < 0) {
+		const stockIds = Object.keys(pendingByStock).filter(function(key) {
+			return String(pendingByStock[key].itemId) === itemId;
+		}).reverse();
+		let remaining = -delta;
+		for (const key of stockIds) {
+			if (remaining <= 0) break;
+			const entry = pendingByStock[key];
+			const cancelled = Math.min(entry.delta, remaining);
+			entry.delta = Math.round((entry.delta - cancelled) * 1e3) / 1e3;
+			remaining = Math.round((remaining - cancelled) * 1e3) / 1e3;
+			if (entry.delta <= 0) delete pendingByStock[key];
+		}
+	}
+	if (stockId !== null && delta > 0) {
+		const key = String(stockId);
+		const entry = pendingByStock[key];
+		if (entry && String(entry.itemId) !== itemId) {
+			toast("位置資料已變更，請重新載入後再試", "error");
+			return false;
+		}
+		pendingByStock[key] = {
+			itemId: Number(item.id),
+			delta: Math.round(((entry ? entry.delta : 0) + delta) * 1e3) / 1e3
+		};
+	}
+	const hasSelectedStock = Object.keys(pendingByStock).some(function(key) {
+		return String(pendingByStock[key].itemId) === itemId;
+	});
+	if (next === 0 && !hasSelectedStock) {
+		delete pending[itemId];
+		delete INVENTORY_PENDING_ITEMS[itemId];
+	} else {
+		pending[itemId] = next;
+		INVENTORY_PENDING_ITEMS[itemId] = item;
+	}
+	return true;
+}
+/**
+* Open a picker that lists each exact location before a positive multi-location adjustment.
+* @param {Object} item - Item whose stock locations are offered.
+* @param {number} delta - Positive amount to queue after selection.
+* @returns {void}
+*/
+function openStockLocationPicker(item, delta) {
+	const options = document.getElementById("stock-location-options");
+	const title = document.getElementById("stock-location-title");
+	const description = document.getElementById("stock-location-description");
+	const stocks = (Array.isArray(item.stocks) ? item.stocks : []).filter(function(stock) {
+		return Number.isSafeInteger(Number(stock.id));
+	});
+	if (!options || !title || !description || !stocks.length) {
+		toast("找不到可選的位置，請重新載入品項", "error");
+		return;
+	}
+	inventoryState.stockLocationPickerState = {
+		itemId: Number(item.id),
+		delta
+	};
+	const amount = Qty.format(delta, Qty.unitTypeOf(item.unit));
+	title.textContent = "選擇入庫位置";
+	description.textContent = "增加 " + amount + " " + (item.unit || "") + "，請選擇要放入的位置。";
+	options.innerHTML = stocks.map(function(stock) {
+		const location = stock.location || "未標示位置";
+		const current = Qty.format(stock.qty || 0, Qty.unitTypeOf(item.unit));
+		return "<button type=\"button\" class=\"stock-adjust-location-option\" data-action=\"inventory-location-adjust\" data-item-id=\"" + Number(item.id) + "\" data-stock-id=\"" + Number(stock.id) + "\"><span class=\"stock-adjust-location-name\">" + esc(location) + "</span><span class=\"stock-adjust-location-qty\">目前 " + esc(current) + " " + esc(item.unit || "") + "</span></button>";
+	}).join("");
+	openModal("stock-location-modal");
+}
+/**
+* Queue the selected location change and close the picker.
+* @param {number} itemId - Inventory item ID.
+* @param {number} stockId - Selected persisted stock ID.
+* @returns {void}
+*/
+function queueStockLocationAdjustment(itemId, stockId) {
+	if (inventoryState.savingAll) {
+		toast("儲存中，請稍後再調整。", "info");
+		return;
+	}
+	const state = inventoryState.stockLocationPickerState;
+	const item = getAllItems().find(function(candidate) {
+		return Number(candidate.id) === Number(itemId);
+	});
+	const stock = item && Array.isArray(item.stocks) ? item.stocks.find(function(candidate) {
+		return Number(candidate.id) === Number(stockId);
+	}) : null;
+	if (!state || Number(state.itemId) !== Number(itemId) || !stock) {
+		toast("位置資料已變更，請重新載入後再試", "error");
+		return;
+	}
+	if (!applyPendingInventoryAdjustment(item, state.delta, Number(stock.id))) return;
+	inventoryState.stockLocationPickerState = null;
+	closeModalForce("stock-location-modal");
+	renderInventoryView();
+}
+/**
+* Cancel location selection without changing the pending inventory quantity.
+* @returns {void}
+*/
+function cancelStockLocationPicker() {
+	inventoryState.stockLocationPickerState = null;
+	closeModalForce("stock-location-modal");
+}
+//#endregion
+//#region static/js/features/inventory/qty-dialog.js
+var qty_dialog_exports = /* @__PURE__ */ __exportAll({
+	openQtyDialog: () => openQtyDialog,
+	qtydQuick: () => qtydQuick,
+	setQtyDialogMode: () => setQtyDialogMode,
+	submitQtyDialog: () => submitQtyDialog
+});
+var __qtyTargetId = null;
+var __qtyMode = "add";
+/**
+* Open the quantity dialog, optionally exposing a direction choice for aggregate edits.
+* @param {number} itemId - Inventory item identifier.
+* @param {'add'|'sub'|'choose'} mode - Fixed direction or user-selected direction.
+* @returns {void}
+*/
+function openQtyDialog(itemId, mode) {
+	const item = getAllItems().find((i) => i.id === itemId);
+	if (!item) return;
+	__qtyTargetId = itemId;
+	__qtyMode = mode === "sub" ? "sub" : "add";
+	const direction = document.getElementById("qtyd-direction");
+	if (direction) direction.hidden = mode !== "choose";
+	const cur = item.qty + (pending[itemId] || 0);
+	document.getElementById("qtyd-cur").value = Qty.formatWithUnit(Math.round(cur * 1e3) / 1e3, item.unit, Qty.unitTypeOf(item.unit));
+	document.getElementById("qtyd-name").value = (item.brand ? item.brand + " " : "") + (item.name || "");
+	const inp = document.getElementById("qtyd-input");
+	inp.value = "";
+	inp.placeholder = "例如 1/4、1/3、0.5、1";
+	setQtyDialogMode(__qtyMode);
+	openModal("qty-dialog");
+	setTimeout(() => inp.focus(), 50);
+}
+/**
+* Set the quantity dialog direction and synchronize its accessible controls.
+* @param {'add'|'sub'} mode - Direction to select.
+* @returns {void}
+*/
+function setQtyDialogMode(mode) {
+	__qtyMode = mode === "sub" ? "sub" : "add";
+	const title = document.getElementById("qtyd-title");
+	if (title) title.textContent = __qtyMode === "add" ? "➕ 增加庫存" : "➖ 減少庫存";
+	const addButton = document.getElementById("qtyd-mode-add");
+	const subButton = document.getElementById("qtyd-mode-sub");
+	if (addButton) {
+		addButton.setAttribute("aria-pressed", String(__qtyMode === "add"));
+		addButton.classList.toggle("is-active", __qtyMode === "add");
+	}
+	if (subButton) {
+		subButton.setAttribute("aria-pressed", String(__qtyMode === "sub"));
+		subButton.classList.toggle("is-active", __qtyMode === "sub");
+	}
+}
+function qtydQuick(v) {
+	document.getElementById("qtyd-input").value = v;
+	document.getElementById("qtyd-input").focus();
+}
+/**
+* Validate the entered amount, then queue it through the same location-aware adjustment flow.
+* @returns {void}
+*/
+function submitQtyDialog() {
+	if (inventoryState.savingAll) {
+		toast("儲存中，請稍後再調整。", "info");
+		return;
+	}
+	const item = getAllItems().find((i) => Number(i.id) === Number(__qtyTargetId));
+	if (!item) {
+		closeModalForce("qty-dialog");
+		return;
+	}
+	const raw = document.getElementById("qtyd-input").value;
+	const parsed = Qty.validFor(raw, Qty.inputTypeOf(item.unit));
+	if (!parsed.ok) {
+		toast(parsed.error, "error");
+		return;
+	}
+	if (parsed.value <= 0) {
+		toast("增減數量必須大於 0。", "error");
+		return;
+	}
+	const signed = __qtyMode === "add" ? parsed.value : -parsed.value;
+	const current = pending[item.id] || 0;
+	if (item.qty + current + signed < 0) {
+		toast("減少後庫存不可為負數。", "error");
+		return;
+	}
+	closeModalForce("qty-dialog");
+	queueInventoryAdjustment(item, signed);
+}
+//#endregion
+//#region static/js/features/inventory/adjust.js
+var adjust_exports = /* @__PURE__ */ __exportAll({
+	changeQty: () => changeQty,
+	discardAll: () => discardAll,
+	quickSet: () => quickSet,
+	saveAll: () => saveAll,
+	updateSaveBar: () => updateSaveBar
+});
+/**
+* Save aggregate and explicitly targeted stock adjustments without discarding partial successes.
+* @returns {Promise<void>}
+*/
+async function saveAll() {
+	if (inventoryState.savingAll) return;
+	const ids = Object.keys(pending);
+	if (!ids.length) return;
+	inventoryState.savingAll = true;
+	const button = document.getElementById("btn-save");
+	const discardButton = document.getElementById("btn-discard");
+	if (button) button.disabled = true;
+	if (discardButton) discardButton.disabled = true;
+	let ok = 0;
+	let fail = 0;
+	try {
+		for (const id of ids) {
+			const changes = Object.entries(pendingByStock).filter(([, entry]) => String(entry.itemId) === String(id)).map(([stockId, entry]) => ({
+				stockId,
+				delta: entry.delta
+			}));
+			const selectedTotal = changes.reduce((sum, change) => sum + change.delta, 0);
+			const globalDelta = Math.round(((Number(pending[id]) || 0) - selectedTotal) * 1e3) / 1e3;
+			const operations = [];
+			if (globalDelta !== 0) operations.push({
+				url: `/api/items/${id}/adjust`,
+				delta: globalDelta,
+				stockId: null
+			});
+			changes.forEach((change) => operations.push({
+				url: `/api/stocks/${change.stockId}/adjust`,
+				delta: change.delta,
+				stockId: change.stockId
+			}));
+			operations.sort((left, right) => Number(left.delta < 0) - Number(right.delta < 0));
+			for (const operation of operations) try {
+				await apiFetch(operation.url, {
+					method: "POST",
+					json: {
+						delta: operation.delta,
+						reason: "手動調整"
+					}
+				});
+				ok++;
+				pending[id] = Math.round(((Number(pending[id]) || 0) - operation.delta) * 1e3) / 1e3;
+				if (operation.stockId !== null) {
+					const current = pendingByStock[operation.stockId];
+					if (current) {
+						current.delta = Math.round((current.delta - operation.delta) * 1e3) / 1e3;
+						if (current.delta <= 0) delete pendingByStock[operation.stockId];
+					}
+				}
+			} catch (error) {
+				fail++;
+			}
+		}
+		Object.keys(pending).forEach(function(id) {
+			const hasSelectedStock = Object.keys(pendingByStock).some(function(stockId) {
+				return String(pendingByStock[stockId].itemId) === String(id);
+			});
+			if (Math.abs(Number(pending[id]) || 0) < 5e-4 && !hasSelectedStock) {
+				delete pending[id];
+				delete INVENTORY_PENDING_ITEMS[id];
+			}
+		});
+		await loadData();
+		if (fail === 0) toast(`✅ 已儲存 ${ok} 項庫存調整`, "success");
+		else toast(`⚠️ ${ok} 成功，${fail} 失敗——失敗調整已保留，可修正後再儲存`, "error");
+	} finally {
+		inventoryState.savingAll = false;
+		if (button) button.disabled = false;
+		if (discardButton) discardButton.disabled = false;
+	}
+}
+/**
+* Drop every unsaved quantity adjustment after confirmation; saved stock is untouched.
+* @returns {void}
+*/
+function discardAll() {
+	if (inventoryState.savingAll) return;
+	const count = Object.keys(pending).length;
+	if (!count) return;
+	if (!confirm(`確定要放棄 ${count} 項未儲存的數量調整嗎？數量會回到調整前。`)) return;
+	[
+		pending,
+		pendingByStock,
+		INVENTORY_PENDING_ITEMS
+	].forEach(function(store) {
+		Object.keys(store).forEach(function(key) {
+			delete store[key];
+		});
+	});
+	renderInventoryView();
+	toast("已放棄未儲存的數量調整", "info");
+}
+/**
+* Queue a +/- adjustment while preventing new modal flows during a save batch.
+* @param {number} id - Inventory item ID.
+* @param {number} delta - Signed quantity change.
+* @returns {void}
+*/
+function changeQty(id, delta) {
+	if (inventoryState.savingAll) {
+		toast("儲存中，請稍後再調整。", "info");
+		return;
+	}
+	const item = getAllItems().find(function(candidate) {
+		return Number(candidate.id) === Number(id);
+	});
+	if (!item) return;
+	if (Qty.inputTypeOf(item.unit) !== "integer") {
+		openQtyDialog(id, delta > 0 ? "add" : "sub");
+		return;
+	}
+	queueInventoryAdjustment(item, delta);
+}
+/**
+* Open a direction dialog for multi-location items or set a single-location total.
+* @param {number} id - Inventory item ID.
+* @returns {void}
+*/
+function quickSet(id) {
+	if (inventoryState.savingAll) {
+		toast("儲存中，請稍後再調整。", "info");
+		return;
+	}
+	const item = getAllItems().find(function(candidate) {
+		return Number(candidate.id) === Number(id);
+	});
+	if (!item) return;
+	if (Array.isArray(item.stocks) && item.stocks.length > 1) {
+		openQtyDialog(id, "choose");
+		return;
+	}
+	const currentDelta = Number(pending[id] || 0);
+	const current = Number(item.qty) + currentDelta;
+	const input = prompt(`輸入「${item.name}」的新數量：`, current);
+	if (input === null) return;
+	let value;
+	const parsed = Qty.validFor(input, Qty.inputTypeOf(item.unit));
+	if (!parsed.ok) {
+		toast(parsed.error, "error");
+		return;
+	}
+	value = parsed.value;
+	const desiredDelta = Math.round((value - item.qty) * 1e3) / 1e3;
+	queueInventoryAdjustment(item, Math.round((desiredDelta - currentDelta) * 1e3) / 1e3);
+}
+function updateSaveBar() {
+	const n = Object.keys(pending).length;
+	const bar = document.getElementById("save-bar");
+	if (n > 0 && appState.currentTab === "inventory") {
+		bar.classList.add("is-open");
+		document.getElementById("pending-count").textContent = n;
+	} else bar.classList.remove("is-open");
+}
+//#endregion
 //#region static/js/features/inventory/batch-location.js
 var batch_location_exports = /* @__PURE__ */ __exportAll({
 	_allSelected: () => _allSelected,
@@ -10388,379 +10790,6 @@ function initInventoryActions() {
 	});
 }
 //#endregion
-//#region static/js/features/inventory/location-adjustments.js
-var location_adjustments_exports = /* @__PURE__ */ __exportAll({
-	cancelStockLocationPicker: () => cancelStockLocationPicker,
-	openStockLocationPicker: () => openStockLocationPicker,
-	queueInventoryAdjustment: () => queueInventoryAdjustment,
-	queueStockLocationAdjustment: () => queueStockLocationAdjustment
-});
-/**
-* Queue a quantity change with explicit multi-location targeting and save-in-flight protection.
-* @param {Object} item - Inventory item with its persisted stock rows.
-* @param {number} delta - Signed quantity change to queue.
-* @returns {void}
-*/
-function queueInventoryAdjustment(item, delta) {
-	if (inventoryState.savingAll) {
-		toast("儲存中，請稍後再調整。", "info");
-		return;
-	}
-	const amount = Math.round(Number(delta) * 1e3) / 1e3;
-	if (!Number.isFinite(amount) || amount === 0) return;
-	const stocks = Array.isArray(item.stocks) ? item.stocks : [];
-	if (amount > 0 && stocks.length > 1) {
-		openStockLocationPicker(item, amount);
-		return;
-	}
-	if (applyPendingInventoryAdjustment(item, amount, null)) renderInventoryView();
-}
-/**
-* Update the pending net delta and preserve selected stock allocations for saving.
-* @param {Object} item - Inventory item whose aggregate quantity is changing.
-* @param {number} delta - Signed quantity change.
-* @param {number|null} stockId - Persisted target stock ID for a selected addition.
-* @returns {boolean} Whether the pending change was accepted.
-*/
-function applyPendingInventoryAdjustment(item, delta, stockId) {
-	const itemId = String(item.id);
-	const next = Math.round(((Number(pending[itemId]) || 0) + delta) * 1e3) / 1e3;
-	if (Number(item.qty) + next < 0) return false;
-	if (delta < 0) {
-		const stockIds = Object.keys(pendingByStock).filter(function(key) {
-			return String(pendingByStock[key].itemId) === itemId;
-		}).reverse();
-		let remaining = -delta;
-		for (const key of stockIds) {
-			if (remaining <= 0) break;
-			const entry = pendingByStock[key];
-			const cancelled = Math.min(entry.delta, remaining);
-			entry.delta = Math.round((entry.delta - cancelled) * 1e3) / 1e3;
-			remaining = Math.round((remaining - cancelled) * 1e3) / 1e3;
-			if (entry.delta <= 0) delete pendingByStock[key];
-		}
-	}
-	if (stockId !== null && delta > 0) {
-		const key = String(stockId);
-		const entry = pendingByStock[key];
-		if (entry && String(entry.itemId) !== itemId) {
-			toast("位置資料已變更，請重新載入後再試", "error");
-			return false;
-		}
-		pendingByStock[key] = {
-			itemId: Number(item.id),
-			delta: Math.round(((entry ? entry.delta : 0) + delta) * 1e3) / 1e3
-		};
-	}
-	const hasSelectedStock = Object.keys(pendingByStock).some(function(key) {
-		return String(pendingByStock[key].itemId) === itemId;
-	});
-	if (next === 0 && !hasSelectedStock) {
-		delete pending[itemId];
-		delete INVENTORY_PENDING_ITEMS[itemId];
-	} else {
-		pending[itemId] = next;
-		INVENTORY_PENDING_ITEMS[itemId] = item;
-	}
-	return true;
-}
-/**
-* Open a picker that lists each exact location before a positive multi-location adjustment.
-* @param {Object} item - Item whose stock locations are offered.
-* @param {number} delta - Positive amount to queue after selection.
-* @returns {void}
-*/
-function openStockLocationPicker(item, delta) {
-	const options = document.getElementById("stock-location-options");
-	const title = document.getElementById("stock-location-title");
-	const description = document.getElementById("stock-location-description");
-	const stocks = (Array.isArray(item.stocks) ? item.stocks : []).filter(function(stock) {
-		return Number.isSafeInteger(Number(stock.id));
-	});
-	if (!options || !title || !description || !stocks.length) {
-		toast("找不到可選的位置，請重新載入品項", "error");
-		return;
-	}
-	inventoryState.stockLocationPickerState = {
-		itemId: Number(item.id),
-		delta
-	};
-	const amount = Qty.format(delta, Qty.unitTypeOf(item.unit));
-	title.textContent = "選擇入庫位置";
-	description.textContent = "增加 " + amount + " " + (item.unit || "") + "，請選擇要放入的位置。";
-	options.innerHTML = stocks.map(function(stock) {
-		const location = stock.location || "未標示位置";
-		const current = Qty.format(stock.qty || 0, Qty.unitTypeOf(item.unit));
-		return "<button type=\"button\" class=\"stock-adjust-location-option\" data-action=\"inventory-location-adjust\" data-item-id=\"" + Number(item.id) + "\" data-stock-id=\"" + Number(stock.id) + "\"><span class=\"stock-adjust-location-name\">" + esc(location) + "</span><span class=\"stock-adjust-location-qty\">目前 " + esc(current) + " " + esc(item.unit || "") + "</span></button>";
-	}).join("");
-	openModal("stock-location-modal");
-}
-/**
-* Queue the selected location change and close the picker.
-* @param {number} itemId - Inventory item ID.
-* @param {number} stockId - Selected persisted stock ID.
-* @returns {void}
-*/
-function queueStockLocationAdjustment(itemId, stockId) {
-	if (inventoryState.savingAll) {
-		toast("儲存中，請稍後再調整。", "info");
-		return;
-	}
-	const state = inventoryState.stockLocationPickerState;
-	const item = getAllItems().find(function(candidate) {
-		return Number(candidate.id) === Number(itemId);
-	});
-	const stock = item && Array.isArray(item.stocks) ? item.stocks.find(function(candidate) {
-		return Number(candidate.id) === Number(stockId);
-	}) : null;
-	if (!state || Number(state.itemId) !== Number(itemId) || !stock) {
-		toast("位置資料已變更，請重新載入後再試", "error");
-		return;
-	}
-	if (!applyPendingInventoryAdjustment(item, state.delta, Number(stock.id))) return;
-	inventoryState.stockLocationPickerState = null;
-	closeModalForce("stock-location-modal");
-	renderInventoryView();
-}
-/**
-* Cancel location selection without changing the pending inventory quantity.
-* @returns {void}
-*/
-function cancelStockLocationPicker() {
-	inventoryState.stockLocationPickerState = null;
-	closeModalForce("stock-location-modal");
-}
-//#endregion
-//#region static/js/features/inventory/qty-dialog.js
-var qty_dialog_exports = /* @__PURE__ */ __exportAll({
-	openQtyDialog: () => openQtyDialog,
-	qtydQuick: () => qtydQuick,
-	setQtyDialogMode: () => setQtyDialogMode,
-	submitQtyDialog: () => submitQtyDialog
-});
-var __qtyTargetId = null;
-var __qtyMode = "add";
-/**
-* Open the quantity dialog, optionally exposing a direction choice for aggregate edits.
-* @param {number} itemId - Inventory item identifier.
-* @param {'add'|'sub'|'choose'} mode - Fixed direction or user-selected direction.
-* @returns {void}
-*/
-function openQtyDialog(itemId, mode) {
-	const item = getAllItems().find((i) => i.id === itemId);
-	if (!item) return;
-	__qtyTargetId = itemId;
-	__qtyMode = mode === "sub" ? "sub" : "add";
-	const direction = document.getElementById("qtyd-direction");
-	if (direction) direction.hidden = mode !== "choose";
-	const cur = item.qty + (pending[itemId] || 0);
-	document.getElementById("qtyd-cur").value = Qty.formatWithUnit(Math.round(cur * 1e3) / 1e3, item.unit, Qty.unitTypeOf(item.unit));
-	document.getElementById("qtyd-name").value = (item.brand ? item.brand + " " : "") + (item.name || "");
-	const inp = document.getElementById("qtyd-input");
-	inp.value = "";
-	inp.placeholder = "例如 1/4、1/3、0.5、1";
-	setQtyDialogMode(__qtyMode);
-	openModal("qty-dialog");
-	setTimeout(() => inp.focus(), 50);
-}
-/**
-* Set the quantity dialog direction and synchronize its accessible controls.
-* @param {'add'|'sub'} mode - Direction to select.
-* @returns {void}
-*/
-function setQtyDialogMode(mode) {
-	__qtyMode = mode === "sub" ? "sub" : "add";
-	const title = document.getElementById("qtyd-title");
-	if (title) title.textContent = __qtyMode === "add" ? "➕ 增加庫存" : "➖ 減少庫存";
-	const addButton = document.getElementById("qtyd-mode-add");
-	const subButton = document.getElementById("qtyd-mode-sub");
-	if (addButton) {
-		addButton.setAttribute("aria-pressed", String(__qtyMode === "add"));
-		addButton.classList.toggle("is-active", __qtyMode === "add");
-	}
-	if (subButton) {
-		subButton.setAttribute("aria-pressed", String(__qtyMode === "sub"));
-		subButton.classList.toggle("is-active", __qtyMode === "sub");
-	}
-}
-function qtydQuick(v) {
-	document.getElementById("qtyd-input").value = v;
-	document.getElementById("qtyd-input").focus();
-}
-/**
-* Validate the entered amount, then queue it through the same location-aware adjustment flow.
-* @returns {void}
-*/
-function submitQtyDialog() {
-	if (inventoryState.savingAll) {
-		toast("儲存中，請稍後再調整。", "info");
-		return;
-	}
-	const item = getAllItems().find((i) => Number(i.id) === Number(__qtyTargetId));
-	if (!item) {
-		closeModalForce("qty-dialog");
-		return;
-	}
-	const raw = document.getElementById("qtyd-input").value;
-	const parsed = Qty.validFor(raw, Qty.inputTypeOf(item.unit));
-	if (!parsed.ok) {
-		toast(parsed.error, "error");
-		return;
-	}
-	if (parsed.value <= 0) {
-		toast("增減數量必須大於 0。", "error");
-		return;
-	}
-	const signed = __qtyMode === "add" ? parsed.value : -parsed.value;
-	const current = pending[item.id] || 0;
-	if (item.qty + current + signed < 0) {
-		toast("減少後庫存不可為負數。", "error");
-		return;
-	}
-	closeModalForce("qty-dialog");
-	queueInventoryAdjustment(item, signed);
-}
-//#endregion
-//#region static/js/features/inventory/adjust.js
-var adjust_exports = /* @__PURE__ */ __exportAll({
-	changeQty: () => changeQty,
-	quickSet: () => quickSet,
-	saveAll: () => saveAll,
-	updateSaveBar: () => updateSaveBar
-});
-/**
-* Save aggregate and explicitly targeted stock adjustments without discarding partial successes.
-* @returns {Promise<void>}
-*/
-async function saveAll() {
-	if (inventoryState.savingAll) return;
-	const ids = Object.keys(pending);
-	if (!ids.length) return;
-	inventoryState.savingAll = true;
-	const button = document.getElementById("btn-save");
-	if (button) button.disabled = true;
-	let ok = 0;
-	let fail = 0;
-	try {
-		for (const id of ids) {
-			const changes = Object.entries(pendingByStock).filter(([, entry]) => String(entry.itemId) === String(id)).map(([stockId, entry]) => ({
-				stockId,
-				delta: entry.delta
-			}));
-			const selectedTotal = changes.reduce((sum, change) => sum + change.delta, 0);
-			const globalDelta = Math.round(((Number(pending[id]) || 0) - selectedTotal) * 1e3) / 1e3;
-			const operations = [];
-			if (globalDelta !== 0) operations.push({
-				url: `/api/items/${id}/adjust`,
-				delta: globalDelta,
-				stockId: null
-			});
-			changes.forEach((change) => operations.push({
-				url: `/api/stocks/${change.stockId}/adjust`,
-				delta: change.delta,
-				stockId: change.stockId
-			}));
-			operations.sort((left, right) => Number(left.delta < 0) - Number(right.delta < 0));
-			for (const operation of operations) try {
-				await apiFetch(operation.url, {
-					method: "POST",
-					json: {
-						delta: operation.delta,
-						reason: "手動調整"
-					}
-				});
-				ok++;
-				pending[id] = Math.round(((Number(pending[id]) || 0) - operation.delta) * 1e3) / 1e3;
-				if (operation.stockId !== null) {
-					const current = pendingByStock[operation.stockId];
-					if (current) {
-						current.delta = Math.round((current.delta - operation.delta) * 1e3) / 1e3;
-						if (current.delta <= 0) delete pendingByStock[operation.stockId];
-					}
-				}
-			} catch (error) {
-				fail++;
-			}
-		}
-		Object.keys(pending).forEach(function(id) {
-			const hasSelectedStock = Object.keys(pendingByStock).some(function(stockId) {
-				return String(pendingByStock[stockId].itemId) === String(id);
-			});
-			if (Math.abs(Number(pending[id]) || 0) < 5e-4 && !hasSelectedStock) {
-				delete pending[id];
-				delete INVENTORY_PENDING_ITEMS[id];
-			}
-		});
-		await loadData();
-		if (fail === 0) toast(`✅ 已儲存 ${ok} 項庫存調整`, "success");
-		else toast(`⚠️ ${ok} 成功，${fail} 失敗——失敗調整已保留，可修正後再儲存`, "error");
-	} finally {
-		inventoryState.savingAll = false;
-		if (button) button.disabled = false;
-	}
-}
-/**
-* Queue a +/- adjustment while preventing new modal flows during a save batch.
-* @param {number} id - Inventory item ID.
-* @param {number} delta - Signed quantity change.
-* @returns {void}
-*/
-function changeQty(id, delta) {
-	if (inventoryState.savingAll) {
-		toast("儲存中，請稍後再調整。", "info");
-		return;
-	}
-	const item = getAllItems().find(function(candidate) {
-		return Number(candidate.id) === Number(id);
-	});
-	if (!item) return;
-	if (Qty.inputTypeOf(item.unit) !== "integer") {
-		openQtyDialog(id, delta > 0 ? "add" : "sub");
-		return;
-	}
-	queueInventoryAdjustment(item, delta);
-}
-/**
-* Open a direction dialog for multi-location items or set a single-location total.
-* @param {number} id - Inventory item ID.
-* @returns {void}
-*/
-function quickSet(id) {
-	if (inventoryState.savingAll) {
-		toast("儲存中，請稍後再調整。", "info");
-		return;
-	}
-	const item = getAllItems().find(function(candidate) {
-		return Number(candidate.id) === Number(id);
-	});
-	if (!item) return;
-	if (Array.isArray(item.stocks) && item.stocks.length > 1) {
-		openQtyDialog(id, "choose");
-		return;
-	}
-	const currentDelta = Number(pending[id] || 0);
-	const current = Number(item.qty) + currentDelta;
-	const input = prompt(`輸入「${item.name}」的新數量：`, current);
-	if (input === null) return;
-	let value;
-	const parsed = Qty.validFor(input, Qty.inputTypeOf(item.unit));
-	if (!parsed.ok) {
-		toast(parsed.error, "error");
-		return;
-	}
-	value = parsed.value;
-	const desiredDelta = Math.round((value - item.qty) * 1e3) / 1e3;
-	queueInventoryAdjustment(item, Math.round((desiredDelta - currentDelta) * 1e3) / 1e3);
-}
-function updateSaveBar() {
-	const n = Object.keys(pending).length;
-	const bar = document.getElementById("save-bar");
-	if (n > 0 && appState.currentTab === "inventory") {
-		bar.classList.add("is-open");
-		document.getElementById("pending-count").textContent = n;
-	} else bar.classList.remove("is-open");
-}
-//#endregion
 //#region static/js/features/inventory/list.js
 var list_exports = /* @__PURE__ */ __exportAll({
 	buildDatalists: () => buildDatalists,
@@ -10843,6 +10872,9 @@ function renderInventoryToolbar(list, isViewer) {
 	h += "</div>";
 	return h;
 }
+function pendingClass(item) {
+	return pending[item.id] === void 0 ? "" : " is-pending";
+}
 function renderInventoryTable(list, isViewer, canStockout) {
 	const byLoc = {};
 	list.forEach((i) => {
@@ -10860,7 +10892,9 @@ function renderInventoryTable(list, isViewer, canStockout) {
 			const displayStr = Qty.format(display, Qty.unitTypeOf(i.unit));
 			const isZero = status.isOutOfStock;
 			const isLow = status.isLowStock;
-			const rowClass = isZero ? "row-danger" : isLow ? "row-warn" : "";
+			const delta = display - Number(i.qty || 0);
+			const originalStr = Qty.format(i.qty || 0, Qty.unitTypeOf(i.unit));
+			const rowClass = (isZero ? "row-danger" : isLow ? "row-warn" : "") + pendingClass(i);
 			const statusHTML = isZero ? "<span class=\"status-danger\">⛔ 缺貨</span>" : isLow ? "<span class=\"status-warn\">⚠ 低庫存</span>" : "<span class=\"status-ok\">✓ 正常</span>";
 			const locStr = (i.stocks && i.stocks.length ? i.stocks : [{
 				location: i.location || "未標示",
@@ -10872,7 +10906,7 @@ function renderInventoryTable(list, isViewer, canStockout) {
 			h += "<td class=\"photo-cell\">" + photoHTML + "</td>";
 			h += "<td class=\"col-name\">" + esc(i.name) + (i.code ? "<br><small class=\"col-name-code\">型號： " + esc(i.code) + "</small>" : "") + "</td>";
 			h += "<td>" + esc(i.brand) + "</td>";
-			h += "<td class=\"col-qty " + (isZero ? "is-out" : isLow ? "is-low" : "is-ok") + "\">" + displayStr + "</td>";
+			h += "<td class=\"col-qty " + (isZero ? "is-out" : isLow ? "is-low" : "is-ok") + "\">" + buildQtyOriginal(originalStr, delta) + displayStr + "</td>";
 			h += "<td>" + esc(i.unit) + "</td>";
 			h += "<td class=\"col-loc\">" + locStr + "</td>";
 			const preparedHTML = status.prepared > 0 ? "<br><span class=\"m-tag green\">待領出 " + esc(Qty.format(status.prepared, Qty.unitTypeOf(i.unit))) + "</span>" : "";
@@ -10921,7 +10955,8 @@ function renderInventoryCard(list, isViewer, canStockout, isM) {
 			const isZero = status.isOutOfStock;
 			const isLow = status.isLowStock;
 			const delta = display - Number(i.qty || 0);
-			const cardClass = isZero ? "item-card danger" : isLow ? "item-card warn" : "item-card";
+			const originalStr = Qty.format(i.qty || 0, Qty.unitTypeOf(i.unit));
+			const cardClass = (isZero ? "item-card danger" : isLow ? "item-card warn" : "item-card") + pendingClass(i);
 			const prepared = i.prepared_qty || 0;
 			const statusBadge = isZero ? "<span class=\"inventory-card-status status-out\">⛔ 缺貨</span>" : isLow ? "<span class=\"inventory-card-status status-low\">⚠ 低庫存</span>" : "";
 			if (isM) {
@@ -10933,7 +10968,7 @@ function renderInventoryCard(list, isViewer, canStockout, isM) {
 				const noteStr = buildNoteHTML(locs);
 				h += mobileCardShell({
 					reverted: false,
-					cardClass: isZero ? "danger" : isLow ? "warn" : "",
+					cardClass: (isZero ? "danger" : isLow ? "warn" : "") + pendingClass(i),
 					moreBtnHTML: isViewer ? "" : "<button class=\"more-btn\" data-action=\"inventory-item-sheet\" data-id=\"" + i.id + "\">⋯</button>",
 					checkboxHTML: inventoryState.batchMode ? "<input type=\"checkbox\" class=\"stock-checkbox\" " + (selectedStockIds.has(i.stocks && i.stocks.length ? i.stocks[0].id : 0) ? "checked" : "") + " data-action=\"inventory-stock-select\" data-key=\"item-" + i.id + "\">" : "",
 					thumb: buildThumb(i.id, i.has_photo, i.name, "📦", i.thumbnail_url),
@@ -10944,6 +10979,7 @@ function renderInventoryCard(list, isViewer, canStockout, isM) {
 					qtyHTML: buildQtyControl({
 						id: i.id,
 						display: displayStr,
+						original: originalStr,
 						unit: i.unit,
 						isZero,
 						delta,
@@ -10975,7 +11011,7 @@ function renderInventoryCard(list, isViewer, canStockout, isM) {
 				h += buildInventoryStockoutActions(i, canStockout, false);
 				if (!isViewer) h += "<div class=\"item-card-admin-actions\">" + buildInventoryItemActionMenu(i.id, isViewer) + "</div>";
 				if (isViewer) h += "<div class=\"qty-control\"><div class=\"qty-value is-readonly\" title=\"唯讀\">" + displayStr + "<span class=\"unit\"> " + esc(i.unit) + "</span></div></div>";
-				else h += "<div class=\"qty-control\"><button class=\"qty-btn qty-minus\" data-action=\"inventory-qty-change\" data-id=\"" + i.id + "\" data-delta=\"-1\"" + (isZero && delta <= 0 ? " disabled" : "") + ">−</button><div class=\"qty-value\" data-action=\"inventory-qty-quickset\" data-id=\"" + i.id + "\" title=\"點數字可輸入\">" + displayStr + "<span class=\"unit\"> " + esc(i.unit) + "</span></div><button class=\"qty-btn qty-plus\" data-action=\"inventory-qty-change\" data-id=\"" + i.id + "\" data-delta=\"1\">+</button></div>";
+				else h += "<div class=\"qty-control\"><button class=\"qty-btn qty-minus\" data-action=\"inventory-qty-change\" data-id=\"" + i.id + "\" data-delta=\"-1\"" + (isZero && delta <= 0 ? " disabled" : "") + ">−</button><div class=\"qty-value\" data-action=\"inventory-qty-quickset\" data-id=\"" + i.id + "\" title=\"點數字可輸入\">" + buildQtyOriginal(originalStr, delta) + displayStr + "<span class=\"unit\"> " + esc(i.unit) + "</span></div><button class=\"qty-btn qty-plus\" data-action=\"inventory-qty-change\" data-id=\"" + i.id + "\" data-delta=\"1\">+</button></div>";
 				h += "</div>";
 			}
 		});
@@ -11682,6 +11718,7 @@ function switchTab(tab) {
 		var sub = document.getElementById("batch-sub");
 		if (sub) sub.value = "";
 	}
+	updateSaveBar();
 	if (tab === "inventory") {
 		if (getInventoryLoadedSite() !== appState.currentSite) {
 			loadInventoryPage(1);
@@ -12303,6 +12340,9 @@ var delegate$3 = createActionDelegate("inventory-", {
 	} },
 	"inventory-save-all": { click: function() {
 		saveAll();
+	} },
+	"inventory-discard-all": { click: function() {
+		discardAll();
 	} },
 	"inventory-batch-cancel": { click: function() {
 		cancelBatch();

@@ -54,15 +54,20 @@ export function buildNoteHTML(locs) {
   return notes.map(s => `<div class="item-note"><span class="item-note-label">${buildStockNoteLabelHTML(s, showLocationContext)}: </span><span class="item-note-text">${esc(s.note)}</span></div>`).join('');
 }
 
+// 有未儲存的數量調整時，在新數量前顯示調整前的數量（original 為已格式化文字）；沒有變動回傳空字串
+export function buildQtyOriginal(original, delta) {
+  return delta ? `<s class="qty-original" title="調整前">${esc(original)}</s> ` : '';
+}
+
 // 數量控制（庫存卡）：viewer 唯讀數字 / 一般 −[數量]＋（對齊電腦版）
 export function buildQtyControl(opts) {
-  const {id, display, unit, isZero, delta, viewer} = opts;
+  const {id, display, original, unit, isZero, delta, viewer} = opts;
   if (viewer) {
     return `<div class="qty-num">${display}</div><div class="qty-unit">${esc(unit)}</div>`;
   }
   return `<div class="qty-control">
     <button class="qty-btn qty-minus" data-action="inventory-qty-change" data-id="${id}" data-delta="-1" ${isZero && delta <= 0 ? 'disabled' : ''}>−</button>
-    <div class="qty-value" data-action="inventory-qty-quickset" data-id="${id}" title="點數字可輸入">${display}<span class="unit"> ${esc(unit)}</span></div>
+    <div class="qty-value" data-action="inventory-qty-quickset" data-id="${id}" title="點數字可輸入">${buildQtyOriginal(original, delta)}${display}<span class="unit"> ${esc(unit)}</span></div>
     <button class="qty-btn qty-plus" data-action="inventory-qty-change" data-id="${id}" data-delta="1">+</button>
   </div>`;
 }
